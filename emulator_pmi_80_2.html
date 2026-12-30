@@ -237,11 +237,12 @@
   }
   .seg-path {
     fill: var(--led-off);
-    transition: fill 0.04s linear, filter 0.04s linear;
+    /* Bez CSS přechodu: jas segmentu počítá integrace multiplexu přes
+       T-stavy (viz flushDisplayBrightness), přechod by jen přidával
+       problikávání a zátěž při každém snímku. */
   }
   .seg-path.on {
     fill: var(--led-on);
-    filter: drop-shadow(0 0 6px var(--led-glow));
   }
 
   /* Keypad 5x5 */
@@ -1125,6 +1126,10 @@
    * tedy přesně hodnoty, které pro monitor PMI-80 uvádí MAME
    * (pmi80_monitor.io5) a které má i monitor/pmi80_monitor.bin
    * v repozitáři maly/fpmi – přepis je tím ověřený bajt po bajtu.
+   * Komentovaný zdrojový výpis monitoru (pmi_mon_kom.pdf v témže
+   * repozitáři, skeny z pmi.nostalcomp.cz) s tím souhlasí včetně prvního
+   * bajtu 3EH, adres služeb i časování magnetofonu; podle něj je v UI
+   * opravená nápověda k L/S (zadává se číslo bloku, ne délka).
    * ========================================================================*/
 
   /* --------------------------------------------------------------------------
@@ -1233,9 +1238,85 @@
    * včetně bitového nastavování PC (BSR, řídicí slovo s bitem 7 = 0).
    * ------------------------------------------------------------------------*/
   const pressedKeys = new Set(); // kódy právě držených kláves (fyzický stav)
-  const digitSegs = new Uint8Array(9).fill(0x7F);
-  const digitLastUpdate = new Float64Array(9);
+  const digitSegs = new Uint8Array(9).fill(0x7F); // poslední vzor každé pozice
   let activeMuxDigit = -1;
+
+  /* Integrace jasu multiplexovaného displeje přes T-stavy.
+   * Originál svítí vždy jen jednou pozicí; oko (a kamera) integruje
+   * střídu přes mnoho obnovení rutiny DISP (0140H). Kdyby se displej
+   * vzorkoval jen v okamžiku vykreslení snímku, některé pozice by
+   * náhodně chyběly nebo slábly podle toho, kde zrovna multiplex je,
+   * a při výpadku snímku by zhasínaly podle uplynulého času na hodinách
+   * prohlížeče. Proto se tu sčítá, kolik T-stavů byl každý segment
+   * skutečně rozsvícený (vybraná pozice na PC + vzor na PA), a jas je
+   * podíl rozsvícených T-stavů z okna mezi snímky, vyhlazený exponenciálně
+   * přes asi 20 000 T-stavů (zhruba tucet obnovení DISP), aby byl stabilní
+   * i při nižších rychlostech emulace. Žádná pozice tak nemůže náhodně
+   * zmizet: co monitor v okně rozsvítil, to se započítá. */
+  const segOnCycles = new Float64Array(9 * 7); // rozsvícené T-stavy v okně
+  const segDutyEma = new Float64Array(9 * 7);  // vyhlazená střída segmentů
+  let dispWindowCycles = 0;   // délka integračního okna v T-stavech
+  let dispLastCycle = 0;      // cyklus poslední změny stavu displeje
+  let dispStateDigit = -1;    // právě svítící pozice (-1 = žádná)
+  let dispStateSegs = 0x7F;   // její vzor, aktivní v nule
+  const DISP_EMA_TAU_T = 20000; // časová konstanta vyhlazení v T-stavech
+  // Plný jas odpovídá střídě, jakou má pozice v rutině DISP: ta prochází
+  // deset pozic (devět znaků a jednu prázdnou), před přepnutím zhasíná
+  // zápisem 7FH na PA a vzor drží jen část doby pozice (zbytek zabere
+  // snímání klávesnice), takže naměřená střída svítící pozice je asi
+  // 0,059, ne 1/9. Na tuto hodnotu se jas normalizuje.
+  const DISP_FULL_DUTY = 0.06;
+
+  function dispAccumulate() {
+    const dt = bus.cycles - dispLastCycle;
+    if (dt <= 0) return;
+    dispLastCycle = bus.cycles;
+    dispWindowCycles += dt;
+    if (dispStateDigit >= 0) {
+      const base = dispStateDigit * 7;
+      for (let seg = 0; seg < 7; seg++)
+        if (((dispStateSegs >> seg) & 1) === 0) segOnCycles[base + seg] += dt;
+    }
+  }
+  function dispRefreshState() {
+    // Segment svítí, jen když je PA výstup (vzory) a dolní polovina PC
+    // výstup (výběr pozice negovaně v dolním nibble, 0–8).
+    dispStateDigit = (!ppi.dirA && !ppi.dirCl && activeMuxDigit >= 0)
+      ? activeMuxDigit : -1;
+    dispStateSegs = ppi.latchA & 0x7F;
+  }
+  // Uzavře integrační okno a vrátí jas 63 segmentů (0–1, po pozicích).
+  // Volá UI jednou za snímek; v headless testech lze volat ručně.
+  function flushDisplayBrightness() {
+    dispAccumulate();
+    const window = dispWindowCycles;
+    if (window > 0) {
+      const alpha = 1 - Math.exp(-window / DISP_EMA_TAU_T);
+      for (let i = 0; i < 63; i++) {
+        const duty = segOnCycles[i] / window;
+        segDutyEma[i] += alpha * (duty - segDutyEma[i]);
+        segOnCycles[i] = 0;
+      }
+      dispWindowCycles = 0;
+    }
+    const brightness = new Float64Array(63);
+    const digitDuty = new Float64Array(9);
+    for (let d = 0; d < 9; d++) {
+      let maxDuty = 0;
+      for (let seg = 0; seg < 7; seg++) {
+        const duty = segDutyEma[d * 7 + seg];
+        if (duty > maxDuty) maxDuty = duty;
+        brightness[d * 7 + seg] = Math.min(1, duty / DISP_FULL_DUTY);
+      }
+      digitDuty[d] = maxDuty;
+    }
+    return { brightness, digitDuty, windowCycles: window };
+  }
+  function resetDisplayIntegration() {
+    segOnCycles.fill(0); segDutyEma.fill(0);
+    dispWindowCycles = 0; dispLastCycle = bus.cycles;
+    dispStateDigit = -1; dispStateSegs = 0x7F;
+  }
 
   // Magnetofon originálního monitoru: jeden datový bit má tři fáze
   // (start = 1, data, stop = 0), každá 3227 T-stavů. Fáze 1 se na
@@ -1326,6 +1407,7 @@
       },
       write(portIdx, d) {
         d &= 0xFF;
+        if (this.isMain) dispAccumulate(); // uzavřít dobu předchozího stavu
         if (portIdx === 3) {
           if (d & 0x80) {
             // Nastavení režimu (jen režim 0 má smysl pro PMI-80).
@@ -1333,7 +1415,7 @@
             this.dirA = (d >> 4) & 1; this.dirCu = (d >> 3) & 1;
             this.dirB = (d >> 1) & 1; this.dirCl = d & 1;
             this.latchA = this.latchB = this.latchC = 0; // 8255 maže výstupy
-            if (this.isMain) { activeMuxDigit = -1; tapePrevPa7 = 0; }
+            if (this.isMain) { activeMuxDigit = -1; tapePrevPa7 = 0; dispRefreshState(); }
           } else {
             // BSR: nastavit/shodit jeden bit PC.
             const bit = (d >> 1) & 7;
@@ -1346,10 +1428,8 @@
           const prev = this.latchA;
           this.latchA = d;
           if (this.isMain && !this.dirA) {
-            if (activeMuxDigit >= 0 && activeMuxDigit < 9) {
+            if (activeMuxDigit >= 0 && activeMuxDigit < 9)
               digitSegs[activeMuxDigit] = d & 0x7F;
-              digitLastUpdate[activeMuxDigit] = performance.now();
-            }
             const pa7 = (d >> 7) & 1;
             const inTout = bus.lastPc >= 0x02D4 && bus.lastPc < 0x02FF;
             if (tapeSampleAt !== null && bus.cycles >= tapeSampleAt) {
@@ -1359,6 +1439,7 @@
             if (pa7 && !tapePrevPa7 && inTout)
               tapeSampleAt = bus.cycles + TAPE_PHASE_T * 3 / 2;
             tapePrevPa7 = pa7;
+            dispRefreshState();
             void prev;
           }
         } else if (portIdx === 1) {
@@ -1371,12 +1452,12 @@
       afterPcWrite() {
         const digit = (~this.latchC) & 0x0F;
         activeMuxDigit = (!this.dirCl && digit < 9) ? digit : -1;
-        // Po přepnutí pozice se segmenty překreslí až dalším zápisem na PA;
-        // pro pomalé krokování ukážeme aktuální PA hned.
-        if (activeMuxDigit >= 0 && !this.dirA) {
-          digitSegs[activeMuxDigit] = this.latchA & 0x7F;
-          digitLastUpdate[activeMuxDigit] = performance.now();
-        }
+        // Nepřepisovat digitSegs vzorem z PA: po přepnutí pozice na ní
+        // elektricky svítí ještě starý vzor, dokud monitor nezapíše nový
+        // na PA (DISP proto před přepnutím zhasíná zápisem 7FH). Integrace
+        // jasu ten krátký stav započítá věrně podle T-stavů; dřívější
+        // okamžité překreslení dělalo na nové pozici ducha předchozího znaku.
+        dispRefreshState();
       },
       reset() {
         this.ctrl = 0x9B; this.latchA = this.latchB = this.latchC = 0;
@@ -1695,7 +1776,7 @@
 
     const pcBefore=cpu.pc; bus.lastPc=pcBefore;
     const op=memRead(cpu.pc); cpu.pc=(cpu.pc+1)&0xFFFF;
-    bus.asm=disasmAt(pcBefore);
+    if(logIt) bus.asm=disasmAt(pcBefore); // disassembler jen pro log/výpisy, ne každou instrukci
     let t=TSTATES[op];
     const fetch8=()=>{ const v=memRead(cpu.pc); cpu.pc=(cpu.pc+1)&0xFFFF; return v; };
     const fetch16=()=>{ const lo=fetch8(); return ((fetch8()<<8)|lo)&0xFFFF; };
@@ -1977,9 +2058,9 @@ KEY:    CALL 0116H      ; OUTKE
     cpu.halted=false; cpu.intPending=false;
     ppi.reset(); ppi2.reset();
     pressedKeys.clear();
-    digitSegs.fill(0x7F); digitLastUpdate.fill(0); activeMuxDigit=-1;
+    digitSegs.fill(0x7F); activeMuxDigit=-1; resetDisplayIntegration();
     tapePrevPa7=0; tapeSampleAt=null; tapeOutBits=[]; tapeFrameBit=0; tapeOutBytes=[]; // nahranou pásku pro L nemažeme
-    bus.cycles=0; bus.addr=0; bus.data=rom[0]; bus.op='ROM ČTENÍ'; bus.cls='rom-read';
+    bus.cycles=0; dispLastCycle=0; bus.addr=0; bus.data=rom[0]; bus.op='ROM ČTENÍ'; bus.cls='rom-read';
     bus.asm=disasmAt(0);
   }
   function pressKeyCode(code){ pressedKeys.add(code); }
@@ -1998,7 +2079,7 @@ KEY:    CALL 0116H      ; OUTKE
     cpu, ppi, ppi2, rom, ram, bus, pressedKeys,
     memRead, memWrite, ioRead, ioWrite, stepCPU, disasmAt,
     assemble8080, loadAssembled, buildMonitorROM, initRamDefaults, MONITOR_ROM_HEX, PRESET_ASMS,
-    resetCore, pressKeyCode, releaseKeyCode, displayText,
+    resetCore, pressKeyCode, releaseKeyCode, displayText, flushDisplayBrightness, digitSegs,
     tapeLoadBytes,
     get tapeOutBytes(){ return tapeOutBytes; }
   };
@@ -2140,24 +2221,60 @@ KEY:    CALL 0116H      ; OUTKE
   }
 
   let freqMode = 6;
-  function updateUI() {
-    const now = performance.now();
-    const isSlow = freqMode <= 3;
-    for (let d = 0; d < 9; d++) {
-      if (!graphicSegEls[d] || !schSegEls[d]) continue;
-      const pat = isSlow
-        ? (d === activeMuxDigit ? (ppi.latchA & 0x7F) : 0x7F)
-        : (now - digitLastUpdate[d] < 220 ? digitSegs[d] : 0x7F);
-      for (let s = 0; s < 7; s++) {
-        const on = ((pat >> s) & 1) === 0;
-        graphicSegEls[d][s].classList.toggle('on', on);
-        schSegEls[d][s].classList.toggle('on', on);
-      }
+
+  /* Displej a LED PB se překreslují každý snímek (plynulost), výpisy
+   * (log sběrnice, disassembler, registry, schéma) jen asi 25× za sekundu.
+   * Při plné rychlosti 1,111 MHz nejsou výpisy čitelnější než to a jejich
+   * přestavování DOM (innerHTML logu a registrů, desítky getElementById)
+   * zbytečně brzdilo emulaci i vykreslování displeje. Při krokování
+   * a pomalém taktu (do 1 000 T/s) se výpisy aktualizují okamžitě. */
+  const PANEL_INTERVAL_MS = 40; // 25 Hz, tedy pod 50 Hz
+  let lastPanelRender = 0;
+  const lastSegBrightness = new Float64Array(63).fill(-1);
+  let pbLedEls = null;
+
+  function setSegmentBrightness(d, seg, b) {
+    const idx = d * 7 + seg;
+    if (Math.abs(b - lastSegBrightness[idx]) < 0.02) return; // beze změny, nesahat na DOM
+    lastSegBrightness[idx] = b;
+    const fill = b <= 0.01 ? '' : 'rgba(255,49,49,' + (0.15 + 0.85 * b).toFixed(3) + ')';
+    graphicSegEls[d][seg].style.fill = fill;
+    schSegEls[d][seg].style.fill = fill;
+    graphicSegEls[d][seg].classList.toggle('on', b > 0.5);
+    schSegEls[d][seg].classList.toggle('on', b > 0.5);
+  }
+
+  function renderDisplay() {
+    if (!graphicSegEls[0] || !schSegEls[0]) return;
+    if (freqMode <= 3) {
+      // Pomalý takt/krokování: ukázat skutečný okamžitý stav multiplexu,
+      // tedy jen právě vybranou pozici se vzorem z PA. Integraci jasu
+      // přitom nulovat, aby po návratu na plnou rychlost nezačínala
+      // ze zastaralých dat.
+      resetDisplayIntegration();
+      dispRefreshState();
+      for (let d = 0; d < 9; d++)
+        for (let seg = 0; seg < 7; seg++)
+          setSegmentBrightness(d, seg,
+            (d === dispStateDigit && ((dispStateSegs >> seg) & 1) === 0) ? 1 : 0);
+    } else {
+      // Rychlý běh: jas integrovaný přes T-stavy mezi snímky (viz
+      // flushDisplayBrightness) – stabilní jako na originálu, žádná
+      // pozice náhodně neproblikává ani nemizí.
+      const { brightness } = flushDisplayBrightness();
+      for (let d = 0; d < 9; d++)
+        for (let seg = 0; seg < 7; seg++)
+          setSegmentBrightness(d, seg, brightness[d * 7 + seg]);
     }
+    if (!pbLedEls) pbLedEls = Array.from({length: 8}, (_, i) => document.getElementById('pbLed_' + i));
     const pbOut = !ppi.dirB;
-    for (let i = 0; i < 8; i++) {
-      document.getElementById('pbLed_' + i).classList.toggle('on', pbOut && ((ppi.latchB >> i) & 1) === 1);
-    }
+    for (let i = 0; i < 8; i++)
+      pbLedEls[i].classList.toggle('on', pbOut && ((ppi.latchB >> i) & 1) === 1);
+  }
+
+  function renderPanels() {
+    const pbOut = !ppi.dirB;
+    bus.asm = disasmAt(bus.lastPc ?? cpu.pc); // disassembler jen pro výpis
     document.getElementById('pbHexText').textContent = pbOut
       ? 'PB = ' + hex2(ppi.latchB) + 'H (' + bin8(ppi.latchB) + ') – výstup'
       : 'PB je vstup (řídicí slovo ' + hex2(ppi.ctrl) + 'H) – LED nesvítí';
@@ -2227,11 +2344,22 @@ KEY:    CALL 0116H      ; OUTKE
     renderLog();
   }
 
+  function updateUI(forcePanels = false) {
+    renderDisplay();
+    const now = performance.now();
+    if (forcePanels || freqMode <= 3 || now - lastPanelRender >= PANEL_INTERVAL_MS) {
+      lastPanelRender = now;
+      renderPanels();
+    }
+  }
+
   function resetSystem() {
     resetCore();
     logRows.length = 0;
+    bus.asm = disasmAt(0);
     addLog(0, rom[0], 'ROM ČTENÍ', 'rom-read', bus.asm);
-    updateUI();
+    lastSegBrightness.fill(-1);
+    updateUI(true);
   }
 
   /* Hodiny: plná rychlost 1,111 MHz podle T-stavů, pomalé režimy v T/s. */
@@ -2250,7 +2378,7 @@ KEY:    CALL 0116H      ; OUTKE
         if (freqMode <= 2) break; // nejpomalejší režimy krokování po instrukcích
       }
       if (accumT > 60000) accumT = 60000;
-      if (stepped && last) addLog(bus.lastPc ?? cpu.pc, memRead(bus.lastPc ?? cpu.pc,false), bus.op, bus.cls, bus.asm);
+      if (stepped && last) { bus.asm = disasmAt(bus.lastPc ?? cpu.pc); addLog(bus.lastPc ?? cpu.pc, memRead(bus.lastPc ?? cpu.pc,false), bus.op, bus.cls, bus.asm); }
       if (stepped) updateUI();
     }
     requestAnimationFrame(loop);
@@ -2272,7 +2400,7 @@ KEY:    CALL 0116H      ; OUTKE
   });
   document.getElementById('btnStep').addEventListener('click', () => {
     running = false; btnRunPause.textContent = '▶ Start';
-    stepCPU(true); updateUI();
+    stepCPU(true); updateUI(true);
   });
   document.getElementById('btnReset').addEventListener('click', resetSystem);
   document.getElementById('btnResetTop').addEventListener('click', resetSystem);
@@ -2327,8 +2455,8 @@ KEY:    CALL 0116H      ; OUTKE
     const buf = new Uint8Array(await f.arrayBuffer());
     tapeLoadBytes(buf);
     tapeStatus.textContent = 'Páska připravena: ' + f.name + ' (' + buf.length +
-      ' B). Na PMI-80 stiskni L, zadej adresu =, délku ' +
-      buf.length.toString(16).toUpperCase() + 'H =, a libovolnou klávesou spusť nahrávání.';
+      ' B). Na PMI-80 stiskni L, zadej adresu =, číslo bloku ' +
+      (buf.length ? hex2(buf[0]) : '00') + ' = =, a libovolnou klávesou spusť nahrávání.';
   });
   function downloadTape(bytes) {
     const blob = new Blob([bytes], { type: 'application/octet-stream' });
