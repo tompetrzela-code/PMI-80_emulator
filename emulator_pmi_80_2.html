@@ -750,7 +750,7 @@
     <div class="brand-badge">PMI-80</div>
     <div>
       <h1>Emulátor PMI-80 verze 2 (MHB8080A + MH 8255A)</h1>
-      <p>Československý školní mikropočítač • úplné jádro 8080 • monitor rekonstruovaný podle dokumentace (verze 2)</p>
+      <p>Československý školní mikropočítač • úplné jádro 8080 • originální monitor z Amatérského rádia 11/1984 (verze 2)</p>
     </div>
   </div>
 
@@ -803,8 +803,10 @@
           Příkazy: <code>M</code> <em>adresa</em> <code>=</code> (paměť; zadávání dat ukončí libovolná nehexová klávesa),
           <code>R</code> <em>reg</em> (registry: 8=SP, 9=HL, A=AF, B=BC, D=DE; hexadecimálně měníš, <code>=</code> další pár),
           <code>EX</code> <em>adresa</em> <code>=</code> (spuštění), <code>BR</code> <em>adresa zarážky</em> <code>=</code> <em>start</em> <code>=</code>,
-          <code>L</code> <em>adresa</em> <code>=</code> (nahrát z pásky/souboru), <code>S</code> <em>adresa</em> <code>=</code> <em>délka</em> <code>=</code> (uložit na pásku/soubor).
-          Po zadání adresy a délky se ukáže <code>L</code>/<code>S</code> a libovolná klávesa magnetofon spustí; uloženou pásku pak stáhni tlačítkem v panelu magnetofonu.
+          <code>L</code> <em>adresa</em> <code>=</code> <em>číslo bloku</em> <code>=</code> <code>=</code> (nahrát z pásky/souboru),
+          <code>S</code> <em>adresa</em> <code>=</code> <em>číslo bloku</em> <code>=</code> <code>=</code> (uložit na pásku/soubor).
+          Monitor přenáší data od zadané adresy do konce její 256bajtové stránky; po <code>MG run</code> magnetofon spustí libovolná klávesa
+          a uloženou pásku pak stáhni tlačítkem v panelu magnetofonu.
           Klávesa <code>I</code> vyvolá přerušení RST 7, jen pokud program povolil přerušení (<code>EI</code>).
           Zkuste tlačítko <strong>Načíst demo program / Assembler</strong> a poté na PMI-80 stiskněte <code>EX</code> <code>1</code> <code>C</code> <code>0</code> <code>0</code> <code>=</code>.
         </div>
@@ -881,7 +883,7 @@
               <text x="360" y="295" fill="#f8fafc" font-family="monospace" font-size="13" font-weight="bold" text-anchor="middle">ROM 1 KB</text>
               <text x="360" y="312" fill="#86efac" font-family="monospace" font-size="10.5" text-anchor="middle">MHB8608 (CS0)</text>
               <text x="360" y="330" fill="#94a3b8" font-family="monospace" font-size="10.5" text-anchor="middle">0000H – 03FFH</text>
-              <text x="360" y="350" fill="#cbd5e1" font-family="monospace" font-size="10" text-anchor="middle">Monitor (rekonstrukce)</text>
+              <text x="360" y="350" fill="#cbd5e1" font-family="monospace" font-size="10" text-anchor="middle">Monitor (originál)</text>
               <text id="schRomState" x="360" y="374" fill="#64748b" font-family="monospace" font-size="10.5" font-weight="bold" text-anchor="middle">NEAKTIVNÍ</text>
             </g>
 
@@ -974,8 +976,8 @@
           <button id="btnTapeDownload" class="btn" type="button">Stáhnout uloženou pásku</button>
         </div>
         <div id="tapeStatus" style="margin-top:8px;font-size:12px;color:var(--muted);">
-          Pro L vyber soubor uložený příkazem S (surová data), pak na PMI-80 stiskni L, zadej adresu = a délku =.
-          Po příkazu S (adresa =, délka =) stáhni pásku tlačítkem výše jako soubor pmi80-paska.bin.
+          Pro L vyber soubor uložený příkazem S (číslo bloku + data do konce stránky), pak na PMI-80 stiskni L a zadej adresu = číslo bloku = =.
+          Po příkazu S (adresa = číslo bloku = =) stáhni pásku tlačítkem výše jako soubor pmi80-paska.bin.
         </div>
       </div>
     </div>
@@ -1104,18 +1106,25 @@
    * Původní stránka měla jen část instrukcí 8080 a monitor, v němž příkazy
    * R, BR, L a S byly atrapy. Tato verze proto přepisuje jádro:
    *   1. úplný procesor MHB 8080A (všech 244 dokumentovaných opkódů),
-   *   2. monitor jako skutečný strojový kód v ROM 0000H–03FFH, napsaný
-   *      věrně podle dokumentace (NENÍ to vložený originální ROM image),
+   *   2. ORIGINÁLNÍ monitor PMI-80 v ROM 0000H–03FFH (viz níže),
    *   3. poctivé obvody 8255 (směry portů podle řídicího slova, BSR režim),
    *      klávesnicovou matici 3×9 snímanou přes PC a kód klávesy na 1FFEH,
    *   4. časování podle T-stavů na 1,111 MHz,
    *   5. assembler a disassembler sjednocené s jádrem.
-   * Dokumentace monitoru (adresy služeb a příkazů) odpovídá továrnímu
-   * monitoru PMI-80; přehled je např. na https://holyszewski.github.io/Wolf80/
-   * a popis ovládání na https://hackaday.com/2015/12/03/retrocomputing-on-a-chip/
-   * Originální ROM image existuje (např. repozitář maly/fpmi, soubor
-   * monitor/pmi80_monitor.bin; MAME uvádí CRC32 b93f4407), ale v této verzi
-   * vložen není – monitor níže je rekonstrukce podle dokumentace.
+   * Monitor je přepsaný z hexadecimálního výpisu v článku „Monitor PMI-80“
+   * (Ing. Roman Kišš, Amatérské rádio 11/1984, str. 417), ze skenů
+   * v souboru pmi80_popis.pdf v repozitáři tompetrzela-code/PMI-80_emulator
+   * (popis vyšel v Amatérském rádiu 7, 8 a 11/1984; skeny pocházejí
+   * z www.nostalcomp.cz). V tištěném výpisu je na adrese 0000H chybně 36H
+   * (MVI M,8AH); správně tam patří 3EH (MVI A,8AH), aby se řídicí slovo
+   * 8AH dostalo do akumulátoru a instrukcí OUT FBH do obvodu 8255.
+   * Tuto „legendární chybu“ uvádí i seznam chyb na konci PDF: „správně má
+   * být 3E a nikoliv 36“. Nejde tedy o chybu originální ROM, ale o chybu
+   * tisku; v ROM níže je použita správná hodnota 3EH. S touto opravou má
+   * přepis CRC32 b93f4407 a SHA1 43153441070ed0572f33d2815635eb7bae878e38,
+   * tedy přesně hodnoty, které pro monitor PMI-80 uvádí MAME
+   * (pmi80_monitor.io5) a které má i monitor/pmi80_monitor.bin
+   * v repozitáři maly/fpmi – přepis je tím ověřený bajt po bajtu.
    * ========================================================================*/
 
   /* --------------------------------------------------------------------------
@@ -1154,10 +1163,12 @@
 
   // Tabulka kláves monitoru (TAB KEY): index = řádek*9 + sloupec (pozice displeje).
   // Hodnota je kód klávesy, 0xFF znamená prázdné místo matice.
+  // Pořadí odpovídá tabulce TABKEY originálního monitoru na 01A3H:
+  // řádky jsou PC4, PC5, PC6 a sloupce pozice displeje 0–8.
   const TAB_KEY = [
-    0x81,0x85,0x89,0x8C,0x8D,0x91,0x88,0x84,0x80,
-    0x83,0x87,0x8B,0x8E,0x8F,0x9A,0x8A,0x86,0x82,
-    0x90,0xFF,0xFF,0x92,0x97,0xFF,0x93,0x94,0xFF
+    0xFF,0x94,0x93,0xFF,0x97,0x92,0xFF,0xFF,0x90,
+    0x82,0x86,0x8A,0x9A,0x8F,0x8E,0x8B,0x87,0x83,
+    0x80,0x84,0x88,0x91,0x8D,0x8C,0x89,0x85,0x81
   ];
 
   // Segmenty aktivní v nule: bit0=a, bit1=b, bit2=c, bit3=d, bit4=e, bit5=f, bit6=g.
@@ -1170,7 +1181,7 @@
     0x20:0x42,0x21:0x61,0x22:0x79,0x23:0x11
   };
   // Pomocný převod kódu znaku na písmeno pro testy a ladění (ne pro displej).
-  const CHAR_TEXT = '0123456789ABCDEFtorPLunJ= H Mh?"-GJ IY';
+  const CHAR_TEXT = '0123456789ABCDEFtorPLuMJ= Hnh?"-G???'; // kódy 00H–23H originálního monitoru
 
   const hex2 = (n) => (n & 0xFF).toString(16).toUpperCase().padStart(2, '0');
   const hex4 = (n) => (n & 0xFFFF).toString(16).toUpperCase().padStart(4, '0');
@@ -1226,54 +1237,60 @@
   const digitLastUpdate = new Float64Array(9);
   let activeMuxDigit = -1;
 
-  // Magnetofon: výstup se dekóduje z PA6 vzorkovaného na náběžné hraně PA7,
-  // vstup se přehrává jako bitový proud na PC7 s periodou TAPE_BIT_T T-stavů.
-  const TAPE_BIT_T = 2700;
+  // Magnetofon originálního monitoru: jeden datový bit má tři fáze
+  // (start = 1, data, stop = 0), každá 3227 T-stavů. Fáze 1 se na
+  // pásku zapisuje jako nosná asi 5 kHz (PA6) hradlovaná signálem PA7,
+  // fáze 0 jako ticho; demodulovaný signál čte monitor na PC7 a délku
+  // vysoké a nízké části porovnává v rutině TIN (0300H). Výstup se proto
+  // dekóduje vzorkováním PA7 uprostřed datové fáze po náběžné hraně
+  // startovací fáze v rutině TOUT (02D4H–02FEH), vstup se přehrává
+  // jako stejný třífázový průběh na PC7.
+  const TAPE_PHASE_T = 3227; // naměřená délka fáze rutiny TOUT
   let tapeOutBytes = [];
   let tapeOutBits = [];
+  let tapeFrameBit = 0; // 0–7 datové bity, 8 = stop bit rámce TOUT
   let tapePrevPa7 = 0;
-  let tapeInBits = null;      // pole bitů čekající na přehrání
+  let tapeSampleAt = null;    // cyklus, kdy se má vzorkovat datová fáze
+  let tapeInBits = null;      // pole fází čekající na přehrání
   let tapeInStartCycle = null;
-  let monitorLabels = {}; // adresy rutin monitoru pro bránu magnetofonu
 
   function tapeCaptureBit(bit) {
+    // Rutina TOUT vysílá 9 rámců: 8 datových bitů a stop bit 0.
+    if (tapeFrameBit === 8) { tapeFrameBit = 0; return; }
+    tapeFrameBit++;
     tapeOutBits.push(bit & 1);
-    // Rámec: start bit 1, 8 datových bitů LSB první, stop bit 0.
-    while (tapeOutBits.length >= 10) {
-      if (tapeOutBits[0] !== 1) { tapeOutBits.shift(); continue; }
-      if (tapeOutBits[9] !== 0) { tapeOutBits.shift(); continue; }
+    if (tapeOutBits.length === 8) {
       let v = 0;
-      for (let i = 0; i < 8; i++) v |= tapeOutBits[1 + i] << i;
+      for (let i = 0; i < 8; i++) v |= tapeOutBits[i] << i; // LSB první
       tapeOutBytes.push(v);
-      tapeOutBits.splice(0, 10);
+      tapeOutBits = [];
     }
   }
-  // Páska je surový proud bajtů jako na originálu: příkaz S zapíše přesně
-  // zadaný počet bajtů, příkaz L přesně zadaný počet načte. Soubor z S se
+  // Páska je surový proud bajtů jako na originálu: příkaz S zapíše číslo
+  // bloku a data od zadané adresy do konce její stránky, příkaz L hledá
+  // blok se zadaným číslem a načte data do konce stránky. Soubor z S se
   // stahuje tlačítkem v panelu magnetofonu, soubor pro L se tamtéž vybírá.
   function tapeLoadBytes(bytes) {
-    const bits = [];
-    for (let i = 0; i < 24; i++) bits.push(0); // zaváděcí ticho
+    const phases = [];
+    for (let i = 0; i < 64; i++) phases.push(0); // zaváděcí ticho
     for (const b of bytes) {
-      bits.push(1);
-      for (let i = 0; i < 8; i++) bits.push((b >> i) & 1);
-      bits.push(0);
+      for (let i = 0; i < 8; i++) phases.push(1, (b >> i) & 1, 0);
+      phases.push(1, 0, 0); // stop bit jako v rutině TOUT
     }
-    for (let i = 0; i < 24; i++) bits.push(0);
-    tapeInBits = bits;
+    for (let i = 0; i < 64; i++) phases.push(0);
+    tapeInBits = phases;
     tapeInStartCycle = null; // začne hrát až při prvním čtení v rutině TIN
   }
   function tapeInLevel() {
     if (!tapeInBits) return 0;
     if (tapeInStartCycle === null) {
-      // Přehrávání spustí až rutina TIN, ne skenování klávesnice v DISP.
-      const inTin = (bus.lastPc >= (monitorLabels.TIN_I ?? 0x1BE) &&
-                     bus.lastPc < (monitorLabels.TPREV ?? 0x1D0)) ||
-                    bus.lastPc >= (monitorLabels.TI_BODY ?? 0x3E8);
+      // Přehrávání spustí až rutina TIN (0300H–034BH), ne skenování
+      // klávesnice v DISP ani čekání na ticho před blokem v příkazu L.
+      const inTin = bus.lastPc >= 0x0300 && bus.lastPc < 0x034C;
       if (!inTin) return 0;
       tapeInStartCycle = bus.cycles;
     }
-    const idx = Math.floor((bus.cycles - tapeInStartCycle) / TAPE_BIT_T);
+    const idx = Math.floor((bus.cycles - tapeInStartCycle) / TAPE_PHASE_T);
     if (idx >= tapeInBits.length) return 0;
     return tapeInBits[idx];
   }
@@ -1334,9 +1351,13 @@
               digitLastUpdate[activeMuxDigit] = performance.now();
             }
             const pa7 = (d >> 7) & 1;
-            const inTout = bus.lastPc >= (monitorLabels.SENDBIT ?? 0x87) &&
-                           bus.lastPc < (monitorLabels.CLEAR ?? 0xAB);
-            if (pa7 && !tapePrevPa7 && inTout) tapeCaptureBit((d >> 6) & 1);
+            const inTout = bus.lastPc >= 0x02D4 && bus.lastPc < 0x02FF;
+            if (tapeSampleAt !== null && bus.cycles >= tapeSampleAt) {
+              tapeCaptureBit(pa7); // úroveň PA7 v datové fázi = datový bit
+              tapeSampleAt = null;
+            }
+            if (pa7 && !tapePrevPa7 && inTout)
+              tapeSampleAt = bus.cycles + TAPE_PHASE_T * 3 / 2;
             tapePrevPa7 = pa7;
             void prev;
           }
@@ -1544,6 +1565,8 @@
     // Adresu startu předvyplníme monitoru, aby EX stačilo potvrdit klávesou =.
     pokeRam(0x1FF8, res.startAddr & 0xFF);
     pokeRam(0x1FF9, (res.startAddr >> 8) & 0xFF);
+    pokeRam(0x1FE2, res.startAddr & 0xFF); // uložené PC, z něhož vychází příkaz EX
+    pokeRam(0x1FE3, (res.startAddr >> 8) & 0xFF);
     return total;
   }
 
@@ -1749,578 +1772,115 @@
   }
 
   /* --------------------------------------------------------------------------
-   * 6. Monitor PMI-80 – rekonstrukce podle dokumentace, jako strojový kód.
-   * Služby na dokumentovaných adresách:
-   *   00AB CLEAR, 00BB OUTAD, 00D7 MODAD, 00F2 OUTDA, 00FB MODDA,
-   *   0116 OUTKE, 0140 DISP (CY=1 při stisknuté klávese, kód na 1FFEH),
-   *   02D4 TOUT (bajt z C na magnetofon), 0300 TIN (bajt z magnetofonu do C).
-   * Příkazy: M paměť, R registry (8=SP, 9=HL, A=AF, B=BC, D=DE; = další pár),
-   * EX spuštění, BR zarážka (RST 1) a spuštění, L/S magnetofon (soubor).
-   * RST 2–6 jsou v rekonstrukci zkratky služeb CLEAR/OUTKE/SHOWTEXT/
- * PROMPT_MODAD/TOUT (úspora místa v 1 KB ROM).
- * Zápisník monitoru: 1FD9 zásobník, 1FE6 obsluha přerušení, 1FEC adresa
-   * zarážky, 1FEE původní bajt, 1FEF–1FF7 displej, 1FF8/9 adresa, 1FFA data,
-   * 1FFC/D ukazatel displeje, 1FFE kód klávesy. Uložené registry pro R/BR/EX
-   * jsou na 1FA0H–1FABH (SP, HL, AF, BC, DE, PC).
+   * 6. Originální monitor PMI-80 (1 KB ROM, 0000H–03FFH)
+   * Přepis hexadecimálního výpisu z Amatérského rádia 11/1984, str. 417
+   * (skeny v pmi80_popis.pdf v repozitáři tompetrzela-code/PMI-80_emulator).
+   * Jediná odchylka od tištěného výpisu je první bajt: v časopise je na
+   * adrese 0000H chybně 36H (MVI M,8AH – zapsalo by 8AH do paměti podle
+   * náhodného HL a do 8255 by šel náhodný obsah akumulátoru), správně je
+   * 3EH (MVI A,8AH; OUT FBH nastaví 8255: PA a PC dolní výstup, PB a PC
+   * horní vstup). Seznam chyb na konci PDF to výslovně potvrzuje a přepis
+   * s 3EH má CRC32 b93f4407 / SHA1 43153441070ed0572f33d2815635eb7bae878e38
+   * jako ROM v MAME (pmi80_monitor.io5) i maly/fpmi – viz hlavička souboru.
+   * Služby: 00AB CLEAR, 00BB OUTAD, 00D7 MODAD, 00F2 OUTDA, 00FB MODDA,
+   * 0116 OUTKE, 0140 DISP (CY=1 a kód klávesy na 1FFEH při stisku),
+   * 02D4 TOUT (bajt z C na magnetofon), 0300 TIN (bajt z magnetofonu do C).
+   * Příkazy: M paměť, R registry (8=SP, 9=HL, A=AF, B=BC, D=DE; = další
+   * pár), EX spuštění, BR zarážka (RST 1 na adresu, původní bajt na 1FEEH)
+   * a spuštění, L/S magnetofon (adresa = číslo bloku = =, přenos do konce
+   * 256bajtové stránky). Zápisník: 1FD9 vrchol zásobníku, 1FDD uložené AF,
+   * 1FDF HL, 1FE2 PC, 1FE4 SP, 1FE6 vektor přerušení (RST 7), 1FEC adresa
+   * zarážky, 1FEE původní bajt, 1FEF–1FF7 displej, 1FF8/9 adresa, 1FFA data
+   * (číslo bloku), 1FFC/D ukazatel displeje, 1FFE kód klávesy.
    * ------------------------------------------------------------------------*/
-  const MONITOR_ASM = `
-REGSP EQU 1FA0H
-REGHL EQU 1FA2H
-REGAF EQU 1FA4H
-REGBC EQU 1FA6H
-REGDE EQU 1FA8H
-REGPC EQU 1FAAH
-BPACT EQU 1FACH
-PAIRIDX EQU 1FADH
-TMPADR EQU 1FB0H
-TMPLEN EQU 1FB2H
-        ORG 0000H
-        JMP START
-        ORG 0008H
-        JMP RST1H
-        ORG 0010H
-        JMP CLEAR
-        ORG 0018H
-        JMP OUTKE
-        ORG 0020H
-        JMP SHOWTEXT
-        ORG 0028H
-        JMP PROMPT_MODAD
-        ORG 0030H
-        JMP TOUT_I
-        ORG 0038H
-        JMP 1FE6H
-        ORG 003BH
-R_DISP: MOV A,B
-        JMP DISPATCH
-        ORG 0040H
-START:  DI
-        LXI SP,1FD9H
-        MVI A,8AH
-        OUT FBH
-        LXI H,1FEFH
-        SHLD 1FFCH
-        LXI H,TEXT_PMI
-        RST 4
-PROMPT: LXI SP,1FD9H
-        MVI A,1EH
-        RST 2
-        RST 3
-DISPATCH:
-        CPI 92H
-        JZ CMD_M
-        CPI 9AH
-        JZ CMD_R
-        CPI 91H
-        JZ CMD_EX
-        CPI 97H
-        JZ CMD_BR
-        CPI 93H
-        JZ CMD_L
-        CPI 94H
-        JZ CMD_S
-        CALL SHOWERR
-        JMP PROMPT
-SENDBIT:
-        JC SB_ONE
-        MVI A,0BFH
-        OUT F8H
-        MVI A,3FH
-        OUT F8H
-        JMP DELAYB
-SB_ONE: MVI A,0FFH
-        OUT F8H
-        MVI A,7FH
-        OUT F8H
-        JMP DELAYB
-DELAYB: PUSH B
-        MVI B,0AFH
-DL_LP:  DCR B
-        JNZ DL_LP
-        POP B
-        RET
-        ORG 00A3H
-CMD_L:  MVI B,14H
-        CALL TAPE_PROMPTS
-        JMP L_LOOP
-        ORG 00ABH
-CLEAR:  LHLD 1FFCH
-        MOV M,A
-        MVI C,08H
-CLR_LP: INX H
-        MVI M,19H
-        DCR C
-        JNZ CLR_LP
-        RET
-        ORG 00BBH
-OUTAD:  PUSH H
-        LHLD 1FFCH
-        INX H
-        INX H
-        LDA 1FF9H
-        CALL OUTBYTE
-        LDA 1FF8H
-        CALL OUTBYTE
-        POP H
-        RET
-        ORG 00CFH
-TI_END: CALL DELAYB
-        MOV A,D
-        MOV C,A
-        POP D
-        RET
-        ORG 00D7H
-MODAD:  JMP MODAD_I
-        ORG 00DAH
-OUTBYTE:
-        MOV B,A
-        RRC
-        RRC
-        RRC
-        RRC
-        ANI 0FH
-        MOV M,A
-        INX H
-        MOV A,B
-        ANI 0FH
-        MOV M,A
-        INX H
-        RET
-        ORG 00E9H
-TEXT_PMI:
-        DB 13H,1CH,24H,20H,08H,00H,19H
-        ORG 00F2H
-OUTDA:  JMP OUTDA_I
-        ORG 00FBH
-MODDA:  JMP MODDA_I
-        ORG 00FEH
-OUTDA_I:
-        PUSH H
-        LHLD 1FFCH
-        INX H
-        INX H
-        INX H
-        INX H
-        INX H
-        INX H
-        INX H
-        LDA 1FFAH
-        CALL OUTBYTE
-        POP H
-        RET
-        ORG 0111H
-SHOWERR:
-        MVI A,0EH
-        RST 2
-        RST 3
-        RET
-        ORG 0116H
-OUTKE:  JMP OUTKE_I
-        ORG 0119H
-MODAD_I:
-        CALL OUTAD
-        RST 3
-        CPI 90H
-        RZ
-        CALL HEXCHK
-        JC RETKEY
-        LHLD 1FF8H
-        DAD H
-        DAD H
-        DAD H
-        DAD H
-        MOV A,L
-        ORA B
-        MOV L,A
-        SHLD 1FF8H
-        JMP MODAD_I
-RETKEY: STC
-        RET
-        ORG 0138H
-CMD_S:  MVI B,05H
-        CALL TAPE_PROMPTS
-        JMP S_LOOP
-        ORG 0140H
-DISP:   JMP DISP_I
-        ORG 0143H
-MODDA_I:
-        LHLD 1FF8H
-        MOV A,M
-        STA 1FFAH
-MD_LP:  CALL OUTAD
-        CALL OUTDA
-        RST 3
-        CPI 90H
-        RZ
-        CALL HEXCHK
-        JC RETKEY
-        LDA 1FFAH
-        RLC
-        RLC
-        RLC
-        RLC
-        ANI 0F0H
-        ORA B
-        STA 1FFAH
-        LHLD 1FF8H
-        MOV M,A
-        JMP MD_LP
-OUTKE_I:
-        CALL DISP
-        JNC OUTKE_I
-        LDA 1FFEH
-        MOV B,A
-OK_REL: CALL DISP
-        JC OK_REL
-        RET
-TOUT_I: STC
-        CALL SENDBIT
-        MVI B,08H
-TO_LP:  MOV A,C
-        RRC
-        MOV C,A
-        CALL SENDBIT
-        DCR B
-        JNZ TO_LP
-        ORA A
-        CALL SENDBIT
-        RET
-        ORG 01A3H
-TABKEY: DB 81H,85H,89H,8CH,8DH,91H,88H,84H,80H
-        DB 83H,87H,8BH,8EH,8FH,9AH,8AH,86H,82H
-        DB 90H,0FFH,0FFH,92H,97H,0FFH,93H,94H,0FFH
-        ORG 0194H
-L_LOOP: MOV A,D
-        ORA E
-        JZ PROMPT
-        CALL TIN
-        MOV M,C
-        INX H
-        DCX D
-        JMP L_LOOP
-        ORG 01BEH
-TIN_I:  PUSH D
-TI_WAIT:
-        IN FAH
-        RLC
-        JNC TI_WAIT
-        MVI A,55H
-TI_HLF: DCR A
-        JNZ TI_HLF
-        JMP TI_BODY
-        ORG 01D0H
-TPREV:  DB 40H,79H,24H,30H,19H,12H,02H,78H,00H,10H,08H,03H
-        DB 46H,21H,06H,0EH,07H,23H,2FH,0CH,47H,63H,2BH,61H
-        DB 37H,7FH,09H,48H,0BH,2CH,5DH,3FH,42H,61H,79H,11H
-DISP_I: STA 1FAEH
-        PUSH B
-        PUSH D
-        PUSH H
-        XRA A
-        STA 1FFBH
-        LXI D,0900H
-        LHLD 1FFCH
-D_LOOP: MVI A,0FFH
-        OUT F8H
-        MVI A,0FH
-        SUB E
-        OUT FAH
-        MOV C,M
-        MOV A,C
-        CPI 24H
-        JC D_OK
-        MVI C,19H
-D_OK:   PUSH H
-        LXI H,TPREV
-        MOV A,C
-        ADD L
-        MOV L,A
-        JNC D_NC2
-        INR H
-D_NC2:  MOV A,M
-        OUT F8H
-        POP H
-        IN FAH
-        MOV B,A
-        CMA
-        ANI 70H
-        JZ D_NEXT
-        MOV A,B
-        ANI 10H
-        JZ D_ROW0
-        MOV A,B
-        ANI 20H
-        MVI A,09H
-        JZ D_IDX
-        MVI A,12H
-        JMP D_IDX
-D_ROW0: MVI A,00H
-D_IDX:  ADD E
-        PUSH H
-        LXI H,TABKEY
-        ADD L
-        MOV L,A
-        JNC D_NC3
-        INR H
-D_NC3:  MOV A,M
-        POP H
-        CPI 0FFH
-        JZ D_NEXT
-        STA 1FFEH
-        MVI A,01H
-        STA 1FFBH
-D_NEXT: INX H
-        INR E
-        DCR D
-        JNZ D_LOOP
-        POP H
-        POP D
-        POP B
-        LDA 1FFBH
-        ORA A
-        JZ D_NOCY
-        LDA 1FAEH
-        STC
-        RET
-D_NOCY: LDA 1FAEH
-        ORA A
-        RET
-HEXCHK: SUI 80H
-        CPI 10H
-        JNC HC_BAD
-        MOV B,A
-        ORA A
-        RET
-HC_BAD: ADI 80H
-        STC
-        RET
-PROMPT_MODAD:
-        RST 2
-        CALL MODAD
-        JC DISPATCH
-        RET
-CMD_M:  MVI A,1CH
-        RST 5
-        MVI A,18H
-        STA 1FF5H
-M_LOOP: CALL MODDA
-        JC DISPATCH
-        LHLD 1FF8H
-        INX H
-        SHLD 1FF8H
-        JMP M_LOOP
-CMD_EX: MVI A,0EH
-        RST 5
-        JMP RUN_SAVED
-CMD_BR: MVI A,0BH
-        RST 5
-        LHLD 1FF8H
-        SHLD 1FECH
-        MOV A,M
-        STA 1FEEH
-        MVI M,0CFH
-        MVI A,01H
-        STA BPACT
-        MVI A,0EH
-        RST 5
-        JMP RUN_SAVED
-        ORG 02C4H
-        ORG 02D4H
-TOUT:   JMP TOUT_I
-        ORG 02D7H
-RUN_SAVED:
-        LHLD REGSP
-        SPHL
-        LHLD 1FF8H
-        PUSH H
-        LHLD REGAF
-        PUSH H
-        POP PSW
-        LHLD REGBC
-        MOV B,H
-        MOV C,L
-        LHLD REGDE
-        MOV D,H
-        MOV E,L
-        LHLD REGHL
-        RET
-        ORG 02F2H
-PAIRADDR:
-        LDA PAIRIDX
-        ADD A
-        MOV L,A
-        MVI H,00H
-        LXI D,REGSP
-        DAD D
-        RET
-        ORG 0300H
-TIN:    JMP TIN_I
-        ORG 0303H
-CMD_R:  MVI A,12H
-        RST 2
-        RST 3
-        MOV B,A
-        CPI 8DH
-        JZ R_SEL4
-        SUI 88H
-        CPI 04H
-        JNC R_DISP
-        JMP R_SET
-R_SEL4: MVI A,04H
-R_SET:  STA PAIRIDX
-R_SHOW: CALL PAIRADDR
-        MOV A,M
-        STA 1FF8H
-        INX H
-        MOV A,M
-        STA 1FF9H
-        MVI A,12H
-        RST 2
-        LDA PAIRIDX
-        ADI 08H
-        CPI 0CH
-        JNZ R_KEY
-        MVI A,0DH
-R_KEY:  STA 1FF0H
-        MVI A,18H
-        STA 1FF5H
-        CALL OUTAD
-        RST 3
-        CPI 90H
-        JZ R_NEXT
-        CALL HEXCHK
-        JC DISPATCH
-        LHLD 1FF8H
-        DAD H
-        DAD H
-        DAD H
-        DAD H
-        MOV A,L
-        ORA B
-        MOV L,A
-        SHLD 1FF8H
-        CALL PAIRADDR
-        LDA 1FF8H
-        MOV M,A
-        INX H
-        LDA 1FF9H
-        MOV M,A
-        JMP R_SHOW
-R_NEXT: LDA PAIRIDX
-        INR A
-        CPI 05H
-        JZ PROMPT
-        STA PAIRIDX
-        JMP R_SHOW
-RST1H:  SHLD REGHL
-        PUSH PSW
-        POP H
-        SHLD REGAF
-        MOV H,B
-        MOV L,C
-        SHLD REGBC
-        MOV H,D
-        MOV L,E
-        SHLD REGDE
-        POP H
-        DCX H
-        SHLD REGPC
-        LXI H,0000H
-        DAD SP
-        SHLD REGSP
-        LDA BPACT
-        ORA A
-        JZ PROMPT
-        XRA A
-        STA BPACT
-        LHLD 1FECH
-        LDA 1FEEH
-        MOV M,A
-        LXI SP,1FD9H
-        JMP CMD_R
-SHOWTEXT:
-        MOV D,H
-        MOV E,L
-        LHLD 1FFCH
-        MVI M,1FH
-        INX H
-        MVI C,07H
-ST_LP:  LDAX D
-        MOV M,A
-        INX D
-        INX H
-        DCR C
-        JNZ ST_LP
-        MVI M,1FH
-        RST 3
-        RET
-S_LOOP: MOV A,D
-        ORA E
-        JZ PROMPT
-        MOV C,M
-        RST 6
-        INX H
-        DCX D
-        JMP S_LOOP
-TAPE_PROMPTS:
-        MOV A,B
-        STA TMPADR
-        RST 5
-        LHLD 1FF8H
-        PUSH H
-        MVI A,0DH
-        RST 5
-        LHLD 1FF8H
-        MOV D,H
-        MOV E,L
-        LDA TMPADR
-        RST 2
-        RST 3
-        POP H
-        RET
-TI_BODY:
-        MVI B,08H
-        MVI D,00H
-TI_LP:  CALL DELAYB
-        IN FAH
-        RLC
-        MOV A,D
-        RAR
-        MOV D,A
-        DCR B
-        JNZ TI_LP
-        JMP TI_END
-`;
+  const MONITOR_ROM_HEX = [
+    '3E 8A D3 FB 00 C3 2E 00 22 DF 1F E1 22 E2 1F 21',
+    '00 00 39 22 E4 1F 21 DD 1F F9 C5 D5 F5 E1 22 DD',
+    '1F 2A EC 1F 3A EE 1F 77 21 20 02 C3 40 00 21 D9',
+    '1F 22 E4 1F C3 3D 00 FF C3 E6 1F FF FF 21 E7 01',
+    '31 D9 1F 22 FC 1F CD 16 01 21 EF 1F 22 FC 1F 3E',
+    '1D CD AB 00 CD 16 01 21 0B 02 06 06 BE 23 CA 6D',
+    '00 23 23 05 C2 5C 00 21 02 02 C3 40 00 4E 23 66',
+    '69 E9 3E 16 CD AB 00 CD D7 00 7E 32 FA 1F 3E 18',
+    '02 CD FB 00 2A F8 1F 3A FA 1F 77 23 22 F8 1F CD',
+    'BB 00 C3 7A 00 1E 16 20 19 19 12 15 1B 1E 1E 16',
+    '20 19 05 10 11 13 1E FF FF FF FF 11 08 00 2A FC',
+    '1F 19 36 19 1D C2 AE 00 2B 77 C9 01 F1 1F 2A F8',
+    '1F 7C CD C6 00 7D D5 57 0F 0F 0F 0F E6 0F 02 03',
+    '7A E6 0F 02 03 D1 C9 CD BB 00 CD 16 01 C8 D2 97',
+    '01 2A F8 1F E6 0F 29 29 29 29 85 6F 22 F8 1F C3',
+    'D7 00 01 F6 1F 2A FA 1F C3 C5 00 CD F2 00 CD 16',
+    '01 C8 D2 9D 01 00 00 00 E6 0F 29 29 29 29 85 6F',
+    '22 FA 1F C3 FB 00 CD 40 01 D2 16 01 0F 4F CD 40',
+    '01 DA 1E 01 CD 40 01 79 FE 90 C9 08 09 0D 0B 0A',
+    '13 14 0E 0C 0F 05 1A 0D 0B 0A E4 DF D9 DB DD FF',
+    'E5 C5 D5 11 00 00 42 7A 32 FE 1F 3E 7F D3 F8 00',
+    '7B 2F D3 FA 00 2A FC 1F 19 4E 21 BE 01 09 7E D3',
+    'F8 00 3A FE 1F B7 C2 88 01 0E 09 21 9A 01 DB FA',
+    '00 E6 70 07 07 D2 82 01 07 D2 81 01 07 DA 88 01',
+    '09 09 09 19 7E 32 FE 1F 1C 3E 0A BB C2 4B 01 3A',
+    'FE 1F 07 D1 C1 E1 C9 21 F0 01 C3 40 00 21 F9 01',
+    'C3 40 00 80 84 88 91 8D 8C 89 85 81 82 86 8A 9A',
+    '8F 8E 8B 87 83 FF 94 93 FF 97 92 FF FF 90 40 79',
+    '24 30 19 12 02 78 00 18 08 03 46 21 06 0E 07 23',
+    '2F 0C 47 63 48 71 37 7F 09 2B 0B 2C 5D 3F 42 61',
+    '7B 11 FF FF FF FF FF 1E 13 16 01 19 1F 08 00 1E',
+    '0E 12 12 18 0A 0D 12 0E 05 0E 12 12 18 19 0D 0A',
+    '10 0A 1E 19 0E 12 12 11 12 19 1E 92 72 00 91 29',
+    '02 97 5A 02 9A 7E 02 94 4C 03 93 8C 03 FF FF FF',
+    '1E 0B 12 1F 05 10 11 13 1E 3E 20 CD AB 00 2A E2',
+    '1F 22 F8 1F CD D7 00 2A F8 1F 22 E2 1F 3E 06 D3',
+    'F8 00 3E 0F D3 FA 00 21 D9 1F F9 D1 C1 F1 2A E4',
+    '1F F9 2A E2 1F E5 2A DF 1F C9 3E 0B CD AB 00 2A',
+    'EC 1F 22 F8 1F CD D7 00 2A F8 1F 22 EC 1F 7E 32',
+    'EE 1F 36 CF 2A E2 1F 2B 22 E2 1F C3 29 02 3E 12',
+    'CD AB 00 CD 16 01 D2 67 00 E6 0F 01 06 00 21 2A',
+    '01 0B 09 0C 0D CA 4F 00 BE C2 8E 02 21 2F 01 CD',
+    'CD 02 5D 21 34 01 CD CD 02 63 22 F6 1F C5 CD CA',
+    '02 E5 4E 23 66 69 22 F8 1F CD D7 00 D1 7D 12 13',
+    '7C 12 C1 0D C2 9C 02 C3 4F 00 21 39 01 06 00 09',
+    '6E 26 1F C9 06 09 3E C7 CD EE 02 79 1F 4F 3E 8F',
+    '1F CD EE 02 3E 47 CD EE 02 05 C2 D6 02 C9 16 20',
+    'D3 F8 1E 04 1D C2 F4 02 EE 40 15 C2 F0 02 C9 FF',
+    '06 08 16 00 CD 42 03 DA 04 03 CD 42 03 DA 04 03',
+    'CD 42 03 D2 10 03 CD 42 03 D2 10 03 15 CD 42 03',
+    'DA 1C 03 CD 42 03 DA 1C 03 14 CD 42 03 D2 29 03',
+    'CD 42 03 D2 29 03 7A 17 79 1F 4F 16 00 05 C2 1C',
+    '03 C9 1E 02 1D C2 44 03 DB FA 17 C9 3E 05 CD AB',
+    '00 CD D7 00 CD FB 00 21 95 00 22 FC 1F CD 16 01',
+    '3E 23 D3 F8 3E 0F D3 FA 16 F0 3E C7 CD F0 02 3A',
+    'FA 1F 4F CD D4 02 3E 10 CD AB 00 2A F8 1F 4E CD',
+    'D4 02 2C C2 7E 03 21 9E 00 C3 43 00 3E 14 CD AB',
+    '00 CD D7 00 CD FB 00 21 95 00 22 FC 1F CD 16 01',
+    '2A F8 1F 3E 07 D3 F8 3E 0F D3 FA 16 A0 CD 42 03',
+    'DA AB 03 15 C2 AD 03 CD 00 03 3A FA 1F B9 C2 CC',
+    '03 CD 00 03 71 2C C2 C1 03 C3 86 03 DA E7 03 3E',
+    '0F CD AB 00 79 01 F6 1F CD C6 00 21 EF 1F 22 FC',
+    '1F CD 16 01 C3 A0 03 21 ED 03 C3 9A 03 1E 16 20',
+    '19 05 13 0A 10 1E FF FF FF FF FF FF FF FF FF FF',
+  ];
 
   function buildMonitorROM() {
-    rom.fill(0xFF);
-    const res = assemble8080(MONITOR_ASM);
-    const written = new Set();
-    for (const row of res.listing) {
-      for (let i = 0; i < row.bytes.length; i++) {
-        const a = row.addr + i;
-        if (a >= 0x0400) throw new Error('Monitor přesahuje ROM na adrese ' + hex4(a) + 'H');
-        if (written.has(a)) throw new Error('Překryv v monitoru na adrese ' + hex4(a) + 'H');
-        written.add(a);
-        rom[a] = row.bytes[i];
-      }
-    }
-    monitorLabels = res.labels;
-    return res;
+    const bytes = MONITOR_ROM_HEX.join(' ').trim().split(/\s+/).map(h => parseInt(h, 16));
+    if (bytes.length !== 0x0400) throw new Error('Monitor musí mít 1024 bajtů, má ' + bytes.length);
+    rom.set(bytes);
+    return bytes;
   }
 
-  // Studený start: zápisník monitoru a uložené registry (RAM se při RE nemaže).
+  // Studený start: zápisník originálního monitoru (RAM se při RE nemaže,
+  // tohle je jen počáteční stav po načtení stránky).
   function initRamDefaults() {
     ram.fill(0xFF);
     const set16 = (addr, v) => { pokeRam(addr, v & 0xFF); pokeRam(addr + 1, (v >> 8) & 0xFF); };
-    set16(0x1FA0, 0x1FD9); // REGSP
-    set16(0x1FA2, 0); set16(0x1FA4, 0x0002); set16(0x1FA6, 0); set16(0x1FA8, 0); set16(0x1FAA, 0);
-    pokeRam(0x1FAC, 0); // BPACT
-    set16(0x1FF8, 0x1C00);
-    pokeRam(0x1FFA, 0);
-    set16(0x1FFC, 0x1FEF);
-    pokeRam(0x1FFE, 0);
+    set16(0x1FDD, 0x0002); // uložené AF
+    set16(0x1FDF, 0);      // uložené HL
+    set16(0x1FE2, 0x1C00); // uložené PC (východisko příkazu EX)
+    set16(0x1FE4, 0x1FD9); // uložené SP
     pokeRam(0x1FE6, 0xC3); set16(0x1FE7, 0x0008); // přerušení -> návrat do monitoru
+    set16(0x1FF8, 0x1C00); // běžná adresa
+    pokeRam(0x1FFA, 0);    // běžná data / číslo bloku
+    set16(0x1FFC, 0x1FEF); // ukazatel displeje
+    pokeRam(0x1FFE, 0);    // kód klávesy
   }
 
   /* --------------------------------------------------------------------------
@@ -2358,7 +1918,7 @@ DELAY:  CALL 0140H      ; DISP
         MVI A,00H
         STA 1FFAH
 LOOP:   CALL 00F2H      ; OUTDA
-        LXI H,530       ; 530x DISP (2070 T) ≈ 1 sekunda při 1,111 MHz
+        LXI H,411       ; 411x DISP (asi 2700 T) ≈ 1 sekunda při 1,111 MHz
 DELAY:  CALL 0140H      ; DISP
         DCX H
         MOV A,H
@@ -2371,7 +1931,8 @@ DELAY:  CALL 0140H      ; DISP
         JMP LOOP`,
     bezici: `; Běžící text: posouvá ukazatel displeje 1FFCH přes text
 ; na 1D00H. Klávesa BR program ukončí návratem do monitoru
-; (DISP nastaví CY, OUTKE počká na uvolnění klávesy).
+; (DISP nastaví CY, OUTKE počká na uvolnění klávesy, RST 1
+; ukáže "br-StOP" a po další klávese výzvu ?).
         ORG 1C00H
         MVI A,19H
         CALL 00ABH      ; CLEAR
@@ -2417,7 +1978,7 @@ KEY:    CALL 0116H      ; OUTKE
     ppi.reset(); ppi2.reset();
     pressedKeys.clear();
     digitSegs.fill(0x7F); digitLastUpdate.fill(0); activeMuxDigit=-1;
-    tapePrevPa7=0; tapeOutBits=[]; tapeOutBytes=[]; // nahranou pásku pro L nemažeme
+    tapePrevPa7=0; tapeSampleAt=null; tapeOutBits=[]; tapeFrameBit=0; tapeOutBytes=[]; // nahranou pásku pro L nemažeme
     bus.cycles=0; bus.addr=0; bus.data=rom[0]; bus.op='ROM ČTENÍ'; bus.cls='rom-read';
     bus.asm=disasmAt(0);
   }
@@ -2436,7 +1997,7 @@ KEY:    CALL 0116H      ; OUTKE
   const core = {
     cpu, ppi, ppi2, rom, ram, bus, pressedKeys,
     memRead, memWrite, ioRead, ioWrite, stepCPU, disasmAt,
-    assemble8080, loadAssembled, buildMonitorROM, initRamDefaults, MONITOR_ASM, PRESET_ASMS,
+    assemble8080, loadAssembled, buildMonitorROM, initRamDefaults, MONITOR_ROM_HEX, PRESET_ASMS,
     resetCore, pressKeyCode, releaseKeyCode, displayText,
     tapeLoadBytes,
     get tapeOutBytes(){ return tapeOutBytes; }
