@@ -1,0 +1,2829 @@
+<!DOCTYPE html>
+<html lang="cs">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Emulátor PMI-80 verze 2 – MHB8080A + MH 8255A</title>
+<style>
+  :root {
+    --bg: #0e1116;
+    --panel: #161b22;
+    --panel-2: #1c222b;
+    --border: #2a323e;
+    --text: #e6edf3;
+    --muted: #8b949e;
+    --accent: #38bdf8;
+    --rom-read: #22c55e;
+    --ram-read: #06b6d4;
+    --ram-write: #f97316;
+    --io-rw: #a855f7;
+    --led-on: #ff3131;
+    --led-glow: rgba(255, 49, 49, 0.72);
+    --led-off: #2a1010;
+    --mono: ui-monospace, SFMono-Regular, "JetBrains Mono", Menlo, Monaco, Consolas, monospace;
+    --sans: system-ui, -apple-system, "Segoe UI", Roboto, Ubuntu, sans-serif;
+  }
+
+  * { box-sizing: border-box; }
+  html, body {
+    margin: 0; padding: 0;
+    background: var(--bg);
+    color: var(--text);
+    font-family: var(--sans);
+    min-height: 100vh;
+  }
+
+  /* Header */
+  header {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    padding: 12px 18px;
+    background: #12161d;
+    border-bottom: 1px solid var(--border);
+  }
+  .brand {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+  }
+  .brand-badge {
+    background: linear-gradient(135deg, #b91c1c, #7f1d1d);
+    color: #fff;
+    font-family: var(--mono);
+    font-weight: 800;
+    font-size: 14px;
+    letter-spacing: 1px;
+    padding: 6px 10px;
+    border-radius: 6px;
+    border: 1px solid #ef4444;
+    box-shadow: 0 0 12px rgba(239, 68, 68, 0.35);
+  }
+  .brand h1 {
+    margin: 0;
+    font-size: 17px;
+    font-weight: 700;
+    letter-spacing: 0.2px;
+  }
+  .brand p {
+    margin: 0;
+    font-size: 12px;
+    color: var(--muted);
+  }
+
+  .mode-switch {
+    display: inline-flex;
+    background: #0b0e13;
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 3px;
+    gap: 3px;
+  }
+  .mode-btn {
+    border: none;
+    background: transparent;
+    color: var(--muted);
+    font-family: var(--sans);
+    font-weight: 600;
+    font-size: 13px;
+    padding: 7px 14px;
+    border-radius: 6px;
+    cursor: pointer;
+    transition: all .15s ease;
+  }
+  .mode-btn:hover { color: var(--text); }
+  .mode-btn.active {
+    background: #232c38;
+    color: #fff;
+    box-shadow: inset 0 0 0 1px #3b4758;
+  }
+
+  .top-actions {
+    display: flex;
+    gap: 8px;
+    flex-wrap: wrap;
+  }
+
+  .btn {
+    background: #212833;
+    color: var(--text);
+    border: 1px solid #354052;
+    border-radius: 7px;
+    padding: 7px 12px;
+    font-size: 12.5px;
+    font-weight: 600;
+    cursor: pointer;
+    transition: background .12s, transform .06s, border-color .12s;
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+  }
+  .btn:hover { background: #2b3544; border-color: #4b5a72; }
+  .btn:active { transform: translateY(1px); }
+  .btn-primary { background: #0369a1; border-color: #0ea5e9; color: #fff; }
+  .btn-primary:hover { background: #0284c7; }
+  .btn-danger { background: #7f1d1d; border-color: #dc2626; color: #fff; }
+  .btn-danger:hover { background: #991b1b; }
+  .btn-accent { background: #1e3a5f; border-color: #38bdf8; color: #e0f2fe; }
+  .btn-accent:hover { background: #254b7a; }
+
+  /* Main layout */
+  .layout {
+    display: grid;
+    grid-template-columns: minmax(0, 1.35fr) minmax(360px, 0.95fr);
+    gap: 14px;
+    padding: 14px;
+    max-width: 1680px;
+    margin: 0 auto;
+  }
+  @media (max-width: 1120px) {
+    .layout { grid-template-columns: 1fr; }
+  }
+
+  .card {
+    background: var(--panel);
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    overflow: hidden;
+  }
+  .card-header {
+    padding: 10px 14px;
+    background: var(--panel-2);
+    border-bottom: 1px solid var(--border);
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    flex-wrap: wrap;
+  }
+  .card-title {
+    font-size: 12.5px;
+    font-weight: 700;
+    text-transform: uppercase;
+    letter-spacing: 0.7px;
+    color: #c9d1d9;
+  }
+  .card-body { padding: 14px; }
+
+  /* Physical PMI-80 view */
+  .pmi-stage {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 14px;
+  }
+  .pmi-chassis {
+    width: 100%;
+    max-width: 680px;
+    background: linear-gradient(160deg, #25282c 0%, #17191c 55%, #111316 100%);
+    border: 2px solid #3c4148;
+    border-radius: 16px;
+    padding: 20px 22px 24px;
+    box-shadow: 0 22px 50px rgba(0, 0, 0, 0.65), inset 0 1px 0 rgba(255,255,255,0.08);
+    position: relative;
+  }
+  .pmi-top-label {
+    display: flex;
+    justify-content: space-between;
+    align-items: flex-end;
+    margin-bottom: 12px;
+    padding: 0 4px;
+  }
+  .pmi-logo {
+    font-family: var(--mono);
+    font-weight: 900;
+    font-size: 20px;
+    letter-spacing: 3px;
+    color: #e5e7eb;
+    text-shadow: 0 2px 4px #000;
+  }
+  .pmi-sub {
+    font-family: var(--mono);
+    font-size: 11px;
+    color: #9ca3af;
+    letter-spacing: 1px;
+  }
+
+  /* 9-digit 7-segment display bezel */
+  .display-bezel {
+    background: #0a0506;
+    border: 3px solid #2b2f36;
+    border-radius: 10px;
+    padding: 14px 12px;
+    box-shadow: inset 0 6px 18px rgba(0,0,0,0.9), 0 1px 0 rgba(255,255,255,0.06);
+    display: grid;
+    grid-template-columns: repeat(9, 1fr);
+    gap: 6px;
+    margin-bottom: 18px;
+  }
+  .digit-slot {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 4px;
+  }
+  .digit-slot svg {
+    width: 100%;
+    max-width: 56px;
+    height: auto;
+    display: block;
+  }
+  .digit-idx {
+    font-family: var(--mono);
+    font-size: 9px;
+    color: #4b5563;
+  }
+  .seg-path {
+    fill: var(--led-off);
+    transition: fill 0.04s linear, filter 0.04s linear;
+  }
+  .seg-path.on {
+    fill: var(--led-on);
+    filter: drop-shadow(0 0 6px var(--led-glow));
+  }
+
+  /* Keypad 5x5 */
+  .keypad-frame {
+    background: #141619;
+    border: 1px solid #2d323a;
+    border-radius: 12px;
+    padding: 14px;
+    box-shadow: inset 0 3px 10px rgba(0,0,0,0.6);
+  }
+  .keypad-grid {
+    display: grid;
+    grid-template-columns: repeat(5, 1fr);
+    gap: 10px;
+  }
+  .pmi-key {
+    position: relative;
+    height: 58px;
+    border: none;
+    border-radius: 8px;
+    cursor: pointer;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    font-family: var(--mono);
+    user-select: none;
+    transition: transform .05s, box-shadow .08s, filter .1s;
+    color: #fff;
+  }
+  .pmi-key .k-sub {
+    position: absolute;
+    top: 4px;
+    right: 6px;
+    font-size: 9.5px;
+    font-weight: 700;
+    opacity: 0.78;
+    letter-spacing: 0.3px;
+  }
+  .pmi-key .k-main {
+    font-size: 18px;
+    font-weight: 800;
+    letter-spacing: 0.5px;
+  }
+  .pmi-key.key-hex {
+    background: linear-gradient(180deg, #4b5563 0%, #374151 100%);
+    box-shadow: 0 4px 0 #1f2937, 0 6px 12px rgba(0,0,0,0.45), inset 0 1px 0 rgba(255,255,255,0.2);
+  }
+  .pmi-key.key-cmd {
+    background: linear-gradient(180deg, #2563eb 0%, #1d4ed8 100%);
+    box-shadow: 0 4px 0 #1e3a8a, 0 6px 12px rgba(0,0,0,0.45), inset 0 1px 0 rgba(255,255,255,0.25);
+  }
+  .pmi-key.key-sys {
+    background: linear-gradient(180deg, #dc2626 0%, #b91c1c 100%);
+    box-shadow: 0 4px 0 #7f1d1d, 0 6px 12px rgba(0,0,0,0.45), inset 0 1px 0 rgba(255,255,255,0.25);
+  }
+  .pmi-key.key-eq {
+    background: linear-gradient(180deg, #0ea5e9 0%, #0284c7 100%);
+    box-shadow: 0 4px 0 #0c4a6e, 0 6px 12px rgba(0,0,0,0.45), inset 0 1px 0 rgba(255,255,255,0.25);
+  }
+  .pmi-key:hover { filter: brightness(1.08); }
+  .pmi-key:active, .pmi-key.pressed {
+    transform: translateY(3px);
+    box-shadow: 0 1px 0 #111827, 0 2px 4px rgba(0,0,0,0.5);
+  }
+
+  /* Port PB indicator strip */
+  .pb-strip {
+    width: 100%;
+    max-width: 680px;
+    background: #12161c;
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    padding: 10px 14px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    flex-wrap: wrap;
+  }
+  .pb-leds {
+    display: flex;
+    gap: 8px;
+    align-items: center;
+  }
+  .pb-bit {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 3px;
+    font-family: var(--mono);
+    font-size: 9px;
+    color: var(--muted);
+  }
+  .pb-led {
+    width: 14px;
+    height: 14px;
+    border-radius: 50%;
+    background: #222933;
+    border: 1px solid #3c4654;
+    transition: all .1s;
+  }
+  .pb-led.on {
+    background: #22c55e;
+    border-color: #86efac;
+    box-shadow: 0 0 10px rgba(34, 197, 94, 0.85);
+  }
+
+  /* Quick help strip */
+  .hint-box {
+    width: 100%;
+    max-width: 680px;
+    background: #121922;
+    border: 1px solid #263547;
+    border-radius: 10px;
+    padding: 10px 14px;
+    font-size: 12px;
+    color: #9fb0c4;
+    line-height: 1.5;
+  }
+  .hint-box code {
+    font-family: var(--mono);
+    background: #0d1218;
+    color: #7dd3fc;
+    padding: 1px 5px;
+    border-radius: 4px;
+    border: 1px solid #233040;
+  }
+
+  /* Schematic view */
+  .schematic-wrap {
+    width: 100%;
+    background: #0b0f14;
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    padding: 10px;
+    overflow-x: auto;
+  }
+  .schematic-wrap svg {
+    width: 100%;
+    min-width: 720px;
+    height: auto;
+    display: block;
+  }
+  .sch-chip rect.body {
+    fill: #171e27;
+    stroke: #3f4c5e;
+    stroke-width: 2;
+    transition: stroke .1s, fill .1s, filter .1s;
+  }
+  .sch-chip.active-rom rect.body { stroke: var(--rom-read); fill: #102419; filter: drop-shadow(0 0 8px rgba(34,197,94,0.45)); }
+  .sch-chip.active-ram-r rect.body { stroke: var(--ram-read); fill: #0d2228; filter: drop-shadow(0 0 8px rgba(6,182,212,0.45)); }
+  .sch-chip.active-ram-w rect.body { stroke: var(--ram-write); fill: #29180e; filter: drop-shadow(0 0 8px rgba(249,115,22,0.5)); }
+  .sch-chip.active-io rect.body { stroke: var(--io-rw); fill: #22142e; filter: drop-shadow(0 0 8px rgba(168,85,247,0.5)); }
+
+  .bus-line {
+    fill: none;
+    stroke: #334155;
+    stroke-width: 3;
+    stroke-linecap: round;
+    transition: stroke .08s, filter .08s;
+  }
+  .bus-line.rom-read { stroke: var(--rom-read); filter: drop-shadow(0 0 5px rgba(34,197,94,0.8)); }
+  .bus-line.ram-read { stroke: var(--ram-read); filter: drop-shadow(0 0 5px rgba(6,182,212,0.8)); }
+  .bus-line.ram-write { stroke: var(--ram-write); filter: drop-shadow(0 0 5px rgba(249,115,22,0.8)); }
+  .bus-line.io-rw { stroke: var(--io-rw); filter: drop-shadow(0 0 5px rgba(168,85,247,0.8)); }
+
+  .sch-legend {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 12px;
+    margin-top: 10px;
+    font-size: 11.5px;
+    color: var(--muted);
+  }
+  .leg-item { display: inline-flex; align-items: center; gap: 6px; }
+  .leg-dot { width: 10px; height: 10px; border-radius: 3px; }
+
+  .sch-key {
+    cursor: pointer;
+  }
+  .sch-key rect {
+    fill: #263140;
+    stroke: #475569;
+    stroke-width: 1;
+    transition: fill .08s;
+  }
+  .sch-key:hover rect { fill: #3b4b61; }
+  .sch-key.sys rect { fill: #7f1d1d; stroke: #dc2626; }
+  .sch-key.cmd rect { fill: #1e3a8a; stroke: #3b82f6; }
+  .sch-key.eq rect { fill: #0c4a6e; stroke: #0ea5e9; }
+
+  /* Right panel */
+  .right-col {
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
+  }
+
+  /* Clock control */
+  .clock-row {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    flex-wrap: wrap;
+    margin-bottom: 10px;
+  }
+  .slider-wrap {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+  }
+  .slider-labels {
+    display: flex;
+    justify-content: space-between;
+    font-family: var(--mono);
+    font-size: 10.5px;
+    color: var(--muted);
+  }
+  input[type="range"] {
+    width: 100%;
+    accent-color: var(--accent);
+    cursor: pointer;
+  }
+  .freq-badge {
+    font-family: var(--mono);
+    font-size: 13px;
+    font-weight: 700;
+    color: var(--accent);
+    background: #0d1d2b;
+    border: 1px solid #1e3a5f;
+    padding: 3px 9px;
+    border-radius: 6px;
+  }
+
+  /* Bus visualizer */
+  .bus-op-badge {
+    font-family: var(--mono);
+    font-size: 11px;
+    font-weight: 700;
+    padding: 3px 8px;
+    border-radius: 5px;
+    background: #1f2937;
+    color: #d1d5db;
+    border: 1px solid #374151;
+  }
+  .bus-op-badge.rom-read { background: rgba(34,197,94,0.16); color: #86efac; border-color: #22c55e; }
+  .bus-op-badge.ram-read { background: rgba(6,182,212,0.16); color: #67e8f9; border-color: #06b6d4; }
+  .bus-op-badge.ram-write { background: rgba(249,115,22,0.18); color: #fdba74; border-color: #f97316; }
+  .bus-op-badge.io-rw { background: rgba(168,85,247,0.18); color: #d8b4fe; border-color: #a855f7; }
+
+  .bus-block {
+    background: #0d1117;
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 10px 12px;
+    margin-bottom: 10px;
+  }
+  .bus-block:last-child { margin-bottom: 0; }
+  .bus-top {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    margin-bottom: 8px;
+  }
+  .bus-name {
+    font-size: 11.5px;
+    font-weight: 700;
+    color: var(--muted);
+    letter-spacing: 0.4px;
+  }
+  .bus-hex {
+    font-family: var(--mono);
+    font-size: 18px;
+    font-weight: 800;
+    color: #fff;
+    letter-spacing: 1px;
+  }
+  .bits-row {
+    display: grid;
+    grid-template-columns: repeat(16, 1fr);
+    gap: 3px;
+  }
+  .bits-row.bits-8 {
+    grid-template-columns: repeat(8, 1fr);
+  }
+  .bit-cell {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    background: #141a22;
+    border: 1px solid #262f3b;
+    border-radius: 4px;
+    padding: 3px 0;
+    font-family: var(--mono);
+  }
+  .bit-cell .b-val {
+    font-size: 12px;
+    font-weight: 800;
+    color: #4b5563;
+  }
+  .bit-cell .b-lbl {
+    font-size: 8px;
+    color: #6b7280;
+  }
+  .bit-cell.high {
+    background: #12263a;
+    border-color: #38bdf8;
+  }
+  .bit-cell.high .b-val {
+    color: #7dd3fc;
+    text-shadow: 0 0 6px rgba(56,189,248,0.65);
+  }
+
+  /* Registers */
+  .regs-grid {
+    display: grid;
+    grid-template-columns: repeat(5, 1fr);
+    gap: 6px;
+    margin-bottom: 8px;
+  }
+  .reg-box {
+    background: #0d1117;
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    padding: 5px 7px;
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    font-family: var(--mono);
+  }
+  .reg-box .r-name { font-size: 11px; color: var(--muted); font-weight: 700; }
+  .reg-box .r-val { font-size: 13px; color: #f8fafc; font-weight: 800; }
+  .flags-row {
+    display: flex;
+    gap: 6px;
+    flex-wrap: wrap;
+  }
+  .flag-pill {
+    font-family: var(--mono);
+    font-size: 11px;
+    font-weight: 700;
+    padding: 3px 8px;
+    border-radius: 5px;
+    background: #0d1117;
+    border: 1px solid #2b3544;
+    color: #64748b;
+  }
+  .flag-pill.on {
+    background: #0e2e20;
+    border-color: #22c55e;
+    color: #86efac;
+  }
+
+  /* Bus & Disassembler log */
+  .log-wrap {
+    max-height: 290px;
+    overflow-y: auto;
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    background: #0b0f14;
+  }
+  table.log-table {
+    width: 100%;
+    border-collapse: collapse;
+    font-family: var(--mono);
+    font-size: 11.2px;
+  }
+  .log-table thead th {
+    position: sticky;
+    top: 0;
+    background: #18202a;
+    color: #9fb0c4;
+    text-align: left;
+    padding: 6px 8px;
+    border-bottom: 1px solid var(--border);
+    font-weight: 700;
+    z-index: 1;
+  }
+  .log-table tbody td {
+    padding: 4px 8px;
+    border-bottom: 1px solid #18202a;
+    white-space: nowrap;
+  }
+  .log-table tbody tr:first-child {
+    background: rgba(56, 189, 248, 0.08);
+  }
+  .op-tag {
+    display: inline-block;
+    padding: 1px 5px;
+    border-radius: 3px;
+    font-size: 10px;
+    font-weight: 700;
+  }
+  .op-tag.rom-read { color: #86efac; background: rgba(34,197,94,0.15); }
+  .op-tag.ram-read { color: #67e8f9; background: rgba(6,182,212,0.15); }
+  .op-tag.ram-write { color: #fdba74; background: rgba(249,115,22,0.18); }
+  .op-tag.io-rw { color: #d8b4fe; background: rgba(168,85,247,0.18); }
+
+  /* Assembler 8080 Modal */
+  .modal-backdrop {
+    position: fixed;
+    inset: 0;
+    background: rgba(5, 8, 12, 0.78);
+    backdrop-filter: blur(4px);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 16px;
+    z-index: 1000;
+  }
+  .modal-dialog {
+    width: 100%;
+    max-width: 980px;
+    max-height: 92vh;
+    background: var(--panel);
+    border: 1px solid #354052;
+    border-radius: 14px;
+    box-shadow: 0 24px 64px rgba(0, 0, 0, 0.75);
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+  }
+  .modal-header {
+    padding: 12px 16px;
+    background: var(--panel-2);
+    border-bottom: 1px solid var(--border);
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+  }
+  .modal-body {
+    padding: 14px 16px;
+    overflow-y: auto;
+    display: grid;
+    grid-template-columns: 1.05fr 0.95fr;
+    gap: 14px;
+  }
+  @media (max-width: 820px) {
+    .modal-body { grid-template-columns: 1fr; }
+  }
+  .asm-textarea {
+    width: 100%;
+    min-height: 310px;
+    background: #0b0f14;
+    color: #e6edf3;
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 10px 12px;
+    font-family: var(--mono);
+    font-size: 12.5px;
+    line-height: 1.5;
+    resize: vertical;
+    outline: none;
+  }
+  .asm-textarea:focus {
+    border-color: var(--accent);
+    box-shadow: 0 0 0 2px rgba(56, 189, 248, 0.2);
+  }
+  .asm-status {
+    margin-top: 8px;
+    padding: 8px 10px;
+    border-radius: 7px;
+    font-family: var(--mono);
+    font-size: 12px;
+    background: #0d1924;
+    border: 1px solid #1e3a5f;
+    color: #7dd3fc;
+  }
+  .asm-status.ok {
+    background: #0d2318;
+    border-color: #22c55e;
+    color: #86efac;
+  }
+  .asm-status.err {
+    background: #2b1214;
+    border-color: #dc2626;
+    color: #fca5a5;
+  }
+  .asm-listing-wrap {
+    max-height: 360px;
+    overflow-y: auto;
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    background: #0b0f14;
+  }
+  .modal-footer {
+    padding: 10px 16px;
+    background: var(--panel-2);
+    border-top: 1px solid var(--border);
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 8px;
+  }
+
+  .hidden { display: none !important; }
+</style>
+</head>
+<body>
+
+<header>
+  <div class="brand">
+    <div class="brand-badge">PMI-80</div>
+    <div>
+      <h1>Emulátor PMI-80 verze 2 (MHB8080A + MH 8255A)</h1>
+      <p>Československý školní mikropočítač • úplné jádro 8080 • monitor rekonstruovaný podle dokumentace (verze 2)</p>
+    </div>
+  </div>
+
+  <div class="mode-switch" role="tablist" aria-label="Režim zobrazení">
+    <button id="btnViewGraphic" class="mode-btn active" type="button">Grafický pohled (PMI-80)</button>
+    <button id="btnViewSchematic" class="mode-btn" type="button">Interaktivní schéma</button>
+  </div>
+
+  <div class="top-actions">
+    <button id="btnLoadDemo" class="btn btn-accent" type="button">Načíst demo program / Assembler</button>
+    <button id="btnResetTop" class="btn btn-danger" type="button">Reset (RE)</button>
+  </div>
+</header>
+
+<main class="layout">
+  <!-- LEFT COLUMN: Graphic OR Schematic view -->
+  <section class="card">
+    <div class="card-header">
+      <span class="card-title" id="leftPanelTitle">Grafický pohled • Fyzický počítač PMI-80</span>
+      <span style="font-family:var(--mono);font-size:11px;color:var(--muted);" id="statusHint">Klávesnice PC: 0–9, A–F, M, R, L, S, Enter (=), Esc (RE), I = přerušení</span>
+    </div>
+    <div class="card-body">
+
+      <!-- VIEW A: GRAPHIC PMI-80 -->
+      <div id="viewGraphic" class="pmi-stage">
+        <div class="pmi-chassis">
+          <div class="pmi-top-label">
+            <div class="pmi-logo">PMI-80</div>
+            <div class="pmi-sub">TESLA PIEŠŤANY • MHB8080A / 1KB ROM / 1KB RAM</div>
+          </div>
+
+          <div class="display-bezel" id="graphicDisplay"></div>
+
+          <div class="keypad-frame">
+            <div class="keypad-grid" id="graphicKeypad"></div>
+          </div>
+        </div>
+
+        <div class="pb-strip">
+          <div>
+            <div style="font-size:11.5px;font-weight:700;color:#c9d1d9;">Uživatelský port PB (8255A • adresa F9H)</div>
+            <div style="font-size:11px;color:var(--muted);font-family:var(--mono);" id="pbHexText">PB = 00H (00000000)</div>
+          </div>
+          <div class="pb-leds" id="pbLeds"></div>
+        </div>
+
+        <div class="hint-box">
+          <strong>Rychlý návod k monitoru PMI-80 (verze 2):</strong>
+          Po zapnutí nebo stisku <code>RE</code> se zobrazí <code>PMI-80</code>. Stiskem libovolné klávesy přejdete na výzvu <code>?</code>.
+          Příkazy: <code>M</code> <em>adresa</em> <code>=</code> (paměť; zadávání dat ukončí libovolná nehexová klávesa),
+          <code>R</code> <em>reg</em> (registry: 8=SP, 9=HL, A=AF, B=BC, D=DE; hexadecimálně měníš, <code>=</code> další pár),
+          <code>EX</code> <em>adresa</em> <code>=</code> (spuštění), <code>BR</code> <em>adresa zarážky</em> <code>=</code> <em>start</em> <code>=</code>,
+          <code>L</code> <em>adresa</em> <code>=</code> (nahrát z pásky/souboru), <code>S</code> <em>adresa</em> <code>=</code> <em>délka</em> <code>=</code> (uložit na pásku/soubor).
+          Po zadání adresy a délky se ukáže <code>L</code>/<code>S</code> a libovolná klávesa magnetofon spustí; uloženou pásku pak stáhni tlačítkem v panelu magnetofonu.
+          Klávesa <code>I</code> vyvolá přerušení RST 7, jen pokud program povolil přerušení (<code>EI</code>).
+          Zkuste tlačítko <strong>Načíst demo program / Assembler</strong> a poté na PMI-80 stiskněte <code>EX</code> <code>1</code> <code>C</code> <code>0</code> <code>0</code> <code>=</code>.
+        </div>
+      </div>
+
+      <!-- VIEW B: INTERACTIVE SCHEMATIC -->
+      <div id="viewSchematic" class="hidden">
+        <div class="schematic-wrap">
+          <svg id="schSvg" viewBox="0 0 860 540" xmlns="http://www.w3.org/2000/svg">
+            <defs>
+              <marker id="arrGray" markerWidth="6" markerHeight="6" refX="5" refY="3" orient="auto">
+                <path d="M0,0 L6,3 L0,6 Z" fill="#475569"/>
+              </marker>
+            </defs>
+
+            <!-- BUS TRUNKS -->
+            <!-- Address Bus trunk (top horizontal) -->
+            <path id="busAddrTrunk" class="bus-line" d="M 190 120 L 790 120" />
+            <text x="200" y="110" fill="#94a3b8" font-family="monospace" font-size="11" font-weight="bold">ADRESOVÁ SBĚRNICE A0–A15 (16 bitů)</text>
+
+            <!-- Data Bus trunk (middle horizontal) -->
+            <path id="busDataTrunk" class="bus-line" d="M 190 175 L 790 175" />
+            <text x="200" y="165" fill="#94a3b8" font-family="monospace" font-size="11" font-weight="bold">DATOVÁ SBĚRNICE D0–D7 (8 bitů)</text>
+
+            <!-- Control Bus trunk -->
+            <path id="busCtrlTrunk" class="bus-line" d="M 190 220 L 790 220" />
+            <text x="200" y="212" fill="#94a3b8" font-family="monospace" font-size="10.5" font-weight="bold">ŘÍDICÍ SIGNÁLY: MEMR / MEMW / IOR / IOW</text>
+
+            <!-- Vertical drops to CPU -->
+            <path id="dropCpuA" class="bus-line" d="M 190 120 L 190 140" />
+            <path id="dropCpuD" class="bus-line" d="M 190 175 L 190 190" />
+            <path id="dropCpuC" class="bus-line" d="M 190 220 L 190 245" />
+
+            <!-- Vertical drops to ROM -->
+            <path id="dropRomA" class="bus-line" d="M 330 120 L 330 270" />
+            <path id="dropRomD" class="bus-line" d="M 360 175 L 360 270" />
+            <path id="dropRomC" class="bus-line" d="M 390 220 L 390 270" />
+
+            <!-- Vertical drops to RAM -->
+            <path id="dropRamA" class="bus-line" d="M 520 120 L 520 270" />
+            <path id="dropRamD" class="bus-line" d="M 550 175 L 550 270" />
+            <path id="dropRamC" class="bus-line" d="M 580 220 L 580 270" />
+
+            <!-- Vertical drops to PPI 8255 -->
+            <path id="dropIoA" class="bus-line" d="M 700 120 L 700 270" />
+            <path id="dropIoD" class="bus-line" d="M 730 175 L 730 270" />
+            <path id="dropIoC" class="bus-line" d="M 760 220 L 760 270" />
+
+            <!-- PPI -> Display / Keypad lines -->
+            <path id="linePa" class="bus-line" d="M 685 390 L 685 430 L 390 430 L 390 440" />
+            <text x="500" y="424" fill="#94a3b8" font-family="monospace" font-size="10">PA0–PA6 (segmenty)</text>
+
+            <path id="linePc" class="bus-line" d="M 750 390 L 750 430" />
+            <text x="756" y="422" fill="#94a3b8" font-family="monospace" font-size="10">PC0–PC6</text>
+
+            <!-- CPU BLOCK -->
+            <g id="chipCpu" class="sch-chip">
+              <rect class="body" x="30" y="100" width="160" height="230" rx="8"/>
+              <text x="110" y="128" fill="#f8fafc" font-family="monospace" font-size="14" font-weight="bold" text-anchor="middle">MHB8080A</text>
+              <text x="110" y="145" fill="#94a3b8" font-family="monospace" font-size="10" text-anchor="middle">CPU (8-bit)</text>
+              <line x1="45" y1="158" x2="175" y2="158" stroke="#334155"/>
+              <text id="schCpuPc" x="45" y="182" fill="#7dd3fc" font-family="monospace" font-size="12" font-weight="bold">PC: 0000H</text>
+              <text id="schCpuSp" x="45" y="202" fill="#7dd3fc" font-family="monospace" font-size="12" font-weight="bold">SP: 1FD9H</text>
+              <text id="schCpuA" x="45" y="226" fill="#e2e8f0" font-family="monospace" font-size="11.5">A: 00  F: 00</text>
+              <text id="schCpuBC" x="45" y="246" fill="#e2e8f0" font-family="monospace" font-size="11.5">BC: 0000H</text>
+              <text id="schCpuDE" x="45" y="266" fill="#e2e8f0" font-family="monospace" font-size="11.5">DE: 0000H</text>
+              <text id="schCpuHL" x="45" y="286" fill="#e2e8f0" font-family="monospace" font-size="11.5">HL: 0000H</text>
+              <text id="schCpuOp" x="110" y="315" fill="#fbbf24" font-family="monospace" font-size="10.5" font-weight="bold" text-anchor="middle">NOP</text>
+            </g>
+
+            <!-- ROM BLOCK -->
+            <g id="chipRom" class="sch-chip">
+              <rect class="body" x="285" y="270" width="150" height="120" rx="8"/>
+              <text x="360" y="295" fill="#f8fafc" font-family="monospace" font-size="13" font-weight="bold" text-anchor="middle">ROM 1 KB</text>
+              <text x="360" y="312" fill="#86efac" font-family="monospace" font-size="10.5" text-anchor="middle">MHB8608 (CS0)</text>
+              <text x="360" y="330" fill="#94a3b8" font-family="monospace" font-size="10.5" text-anchor="middle">0000H – 03FFH</text>
+              <text x="360" y="350" fill="#cbd5e1" font-family="monospace" font-size="10" text-anchor="middle">Monitor (rekonstrukce)</text>
+              <text id="schRomState" x="360" y="374" fill="#64748b" font-family="monospace" font-size="10.5" font-weight="bold" text-anchor="middle">NEAKTIVNÍ</text>
+            </g>
+
+            <!-- RAM BLOCK -->
+            <g id="chipRam" class="sch-chip">
+              <rect class="body" x="475" y="270" width="150" height="120" rx="8"/>
+              <text x="550" y="295" fill="#f8fafc" font-family="monospace" font-size="13" font-weight="bold" text-anchor="middle">RAM 1 KB</text>
+              <text x="550" y="312" fill="#67e8f9" font-family="monospace" font-size="10.5" text-anchor="middle">RWM (CS7)</text>
+              <text x="550" y="330" fill="#94a3b8" font-family="monospace" font-size="10.5" text-anchor="middle">1C00H – 1FFFH</text>
+              <text x="550" y="350" fill="#cbd5e1" font-family="monospace" font-size="10" text-anchor="middle">1FD9–1FFF zápisník</text>
+              <text id="schRamState" x="550" y="374" fill="#64748b" font-family="monospace" font-size="10.5" font-weight="bold" text-anchor="middle">NEAKTIVNÍ</text>
+            </g>
+
+            <!-- PPI 8255A BLOCK -->
+            <g id="chipIo" class="sch-chip">
+              <rect class="body" x="660" y="270" width="160" height="120" rx="8"/>
+              <text x="740" y="295" fill="#f8fafc" font-family="monospace" font-size="13" font-weight="bold" text-anchor="middle">MH 8255A</text>
+              <text x="740" y="312" fill="#d8b4fe" font-family="monospace" font-size="10.5" text-anchor="middle">PPI (F8H – FBH)</text>
+              <text id="schPpiPa" x="676" y="334" fill="#cbd5e1" font-family="monospace" font-size="10">PA(F8): FFH</text>
+              <text id="schPpiPb" x="676" y="349" fill="#cbd5e1" font-family="monospace" font-size="10">PB(F9): 00H</text>
+              <text id="schPpiPc" x="676" y="364" fill="#cbd5e1" font-family="monospace" font-size="10">PC(FA): FFH</text>
+              <text id="schIoState" x="740" y="381" fill="#64748b" font-family="monospace" font-size="10" font-weight="bold" text-anchor="middle">NEAKTIVNÍ</text>
+            </g>
+
+            <!-- 9-DIGIT DISPLAY IN SCHEMATIC -->
+            <g transform="translate(30, 440)">
+              <rect x="0" y="0" width="540" height="86" rx="8" fill="#090506" stroke="#3f4c5e" stroke-width="2"/>
+              <text x="12" y="16" fill="#94a3b8" font-family="monospace" font-size="10" font-weight="bold">9MÍSTNÝ SEDM SEGMENTOVÝ DISPLEJ (MUX PA/PC)</text>
+              <g id="schDisplayGroup" transform="translate(14, 24)"></g>
+            </g>
+
+            <!-- KEYPAD MATRIX IN SCHEMATIC -->
+            <g transform="translate(595, 430)">
+              <rect x="0" y="0" width="235" height="96" rx="8" fill="#141922" stroke="#3f4c5e" stroke-width="2"/>
+              <text x="10" y="14" fill="#94a3b8" font-family="monospace" font-size="9.5" font-weight="bold">KLÁVESNICE 5×5 (klikací)</text>
+              <g id="schKeypadGroup" transform="translate(10, 20)"></g>
+            </g>
+          </svg>
+        </div>
+
+        <div class="sch-legend">
+          <div class="leg-item"><span class="leg-dot" style="background:var(--rom-read)"></span>Čtení z ROM (MEMR + CS0)</div>
+          <div class="leg-item"><span class="leg-dot" style="background:var(--ram-read)"></span>Čtení z RAM (MEMR + CS7)</div>
+          <div class="leg-item"><span class="leg-dot" style="background:var(--ram-write)"></span>Zápis do RAM (MEMW + CS7)</div>
+          <div class="leg-item"><span class="leg-dot" style="background:var(--io-rw)"></span>I/O operace 8255A (IOR / IOW)</div>
+        </div>
+      </div>
+
+    </div>
+  </section>
+
+  <!-- RIGHT COLUMN: Clock, Buses, Registers, Disassembler Log -->
+  <aside class="right-col">
+
+    <!-- CLOCK CONTROL -->
+    <div class="card">
+      <div class="card-header">
+        <span class="card-title">Hodinový generátor (Taktování)</span>
+        <span class="freq-badge" id="freqLabel">1,111 MHz</span>
+      </div>
+      <div class="card-body">
+        <div class="clock-row">
+          <button id="btnRunPause" class="btn btn-primary" type="button">⏸ Pauza</button>
+          <button id="btnStep" class="btn" type="button">⏭ Krok (1 instrukce)</button>
+          <button id="btnReset" class="btn btn-danger" type="button">↺ Reset (RE)</button>
+        </div>
+        <div class="slider-wrap">
+          <input id="clockSlider" type="range" min="0" max="6" step="1" value="6" />
+          <div class="slider-labels">
+            <span>STOP</span>
+            <span>10 T/s</span>
+            <span>100 T/s</span>
+            <span>1k T/s</span>
+            <span>10k T/s</span>
+            <span>100k T/s</span>
+            <span>1,111 MHz</span>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- TAPE / MAGNETOFON -->
+    <div class="card">
+      <div class="card-header">
+        <span class="card-title">Magnetofon (příkazy L / S)</span>
+      </div>
+      <div class="card-body">
+        <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;">
+          <input id="tapeFile" type="file" style="color:var(--muted);font-size:12px;max-width:220px;" />
+          <button id="btnTapeDownload" class="btn" type="button">Stáhnout uloženou pásku</button>
+        </div>
+        <div id="tapeStatus" style="margin-top:8px;font-size:12px;color:var(--muted);">
+          Pro L vyber soubor uložený příkazem S (surová data), pak na PMI-80 stiskni L, zadej adresu = a délku =.
+          Po příkazu S (adresa =, délka =) stáhni pásku tlačítkem výše jako soubor pmi80-paska.bin.
+        </div>
+      </div>
+    </div>
+
+    <!-- BUS MONITOR -->
+    <div class="card">
+      <div class="card-header">
+        <span class="card-title">Živý stav sběrnic</span>
+        <span id="busOpBadge" class="bus-op-badge">ROM ČTENÍ</span>
+      </div>
+      <div class="card-body">
+        <div class="bus-block">
+          <div class="bus-top">
+            <span class="bus-name">ADRESOVÁ SBĚRNICE (A15–A0)</span>
+            <span class="bus-hex" id="addrHex">0000H</span>
+          </div>
+          <div class="bits-row" id="addrBits"></div>
+        </div>
+        <div class="bus-block">
+          <div class="bus-top">
+            <span class="bus-name">DATOVÁ SBĚRNICE (D7–D0)</span>
+            <span class="bus-hex" id="dataHex">00H</span>
+          </div>
+          <div class="bits-row bits-8" id="dataBits"></div>
+        </div>
+      </div>
+    </div>
+
+    <!-- CPU REGISTERS -->
+    <div class="card">
+      <div class="card-header">
+        <span class="card-title">Registry CPU MHB8080A</span>
+        <span style="font-family:var(--mono);font-size:11px;color:var(--muted);" id="cycleCounter">Cyklus: 0</span>
+      </div>
+      <div class="card-body">
+        <div class="regs-grid" id="regsGrid"></div>
+        <div class="flags-row" id="flagsRow"></div>
+      </div>
+    </div>
+
+    <!-- BUS LOG & DISASSEMBLER -->
+    <div class="card">
+      <div class="card-header">
+        <span class="card-title">Log sběrnice a Disassembler (8080)</span>
+        <button id="btnClearLog" class="btn" style="padding:3px 8px;font-size:11px;" type="button">Smazat log</button>
+      </div>
+      <div class="card-body" style="padding:10px;">
+        <div class="log-wrap">
+          <table class="log-table">
+            <thead>
+              <tr>
+                <th>Cykl.</th>
+                <th>Adresa</th>
+                <th>Operace</th>
+                <th>Data (HEX / BIN)</th>
+                <th>Instrukce (ASM)</th>
+              </tr>
+            </thead>
+            <tbody id="logBody"></tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+
+  </aside>
+</main>
+
+<!-- ASSEMBLER 8080 MODAL -->
+<div id="asmModal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="asmModalTitle">
+  <div class="modal-dialog">
+    <div class="modal-header">
+      <div>
+        <div id="asmModalTitle" style="font-size:14px;font-weight:700;color:#fff;">Assembler 8080 • Nahrání programu do RAM (1C00H–1FD8H)</div>
+        <div style="font-size:11.5px;color:var(--muted);">Úplná instrukční sada 8080 (244 dokumentovaných instrukcí), návěští, ORG, EQU, DB, DW, DS. Co assembler přeloží, to procesor umí vykonat. Nahrává jen do RAM 1C00H–1FFFH, ROM přepsat nejde.</div>
+      </div>
+      <button id="btnCloseAsm" class="btn" type="button">✕ Zavřít</button>
+    </div>
+    <div class="modal-body">
+      <div>
+        <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:6px;flex-wrap:wrap;">
+          <div style="font-size:11.5px;font-weight:700;color:#9fb0c4;text-transform:uppercase;letter-spacing:0.5px;">Zdrojový kód (Assembler 8080)</div>
+          <select id="asmPresetSelect" style="background:#0b0f14;color:#7dd3fc;border:1px solid #2a323e;border-radius:6px;padding:4px 8px;font-family:var(--mono);font-size:11.5px;cursor:pointer;">
+            <option value="demo">1. Demo: Čítač PB (F9H)</option>
+            <option value="stopky">2. Stopky (1C00H)</option>
+            <option value="bezici">3. Běžící text (1C00H)</option>
+          </select>
+        </div>
+        <textarea id="asmSource" class="asm-textarea" spellcheck="false"></textarea>
+        <div id="asmStatus" class="asm-status">Připraveno k překladu. Klikni na „Přeložit a nahrát do RAM“.</div>
+      </div>
+      <div>
+        <div style="font-size:11.5px;font-weight:700;color:#9fb0c4;margin-bottom:6px;text-transform:uppercase;letter-spacing:0.5px;">Výpis přeloženého programu (Listing)</div>
+        <div class="asm-listing-wrap">
+          <table class="log-table">
+            <thead>
+              <tr>
+                <th>Adresa</th>
+                <th>Bajty (HEX)</th>
+                <th>Instrukce</th>
+              </tr>
+            </thead>
+            <tbody id="asmListingBody">
+              <tr><td colspan="3" style="color:var(--muted);padding:12px;">Zatím nepřeloženo.</td></tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+    <div class="modal-footer">
+      <div style="font-size:12px;color:var(--muted);">Po nahrání na PMI-80 stiskni <code>EX</code> <code>1</code> <code>C</code> <code>0</code> <code>0</code> <code>=</code></div>
+      <div style="display:flex;gap:8px;flex-wrap:wrap;">
+        <button id="btnLoadDefaultAsm" class="btn" type="button">Obnovit demo kód</button>
+        <button id="btnAssembleLoad" class="btn btn-primary" type="button">⚙ Přeložit a nahrát do RAM</button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<script>
+(() => {
+  'use strict';
+
+  /* ==========================================================================
+   * Emulátor PMI-80 – verze 2
+   * --------------------------------------------------------------------------
+   * Původní stránka měla jen část instrukcí 8080 a monitor, v němž příkazy
+   * R, BR, L a S byly atrapy. Tato verze proto přepisuje jádro:
+   *   1. úplný procesor MHB 8080A (všech 244 dokumentovaných opkódů),
+   *   2. monitor jako skutečný strojový kód v ROM 0000H–03FFH, napsaný
+   *      věrně podle dokumentace (NENÍ to vložený originální ROM image),
+   *   3. poctivé obvody 8255 (směry portů podle řídicího slova, BSR režim),
+   *      klávesnicovou matici 3×9 snímanou přes PC a kód klávesy na 1FFEH,
+   *   4. časování podle T-stavů na 1,111 MHz,
+   *   5. assembler a disassembler sjednocené s jádrem.
+   * Dokumentace monitoru (adresy služeb a příkazů) odpovídá továrnímu
+   * monitoru PMI-80; přehled je např. na https://holyszewski.github.io/Wolf80/
+   * a popis ovládání na https://hackaday.com/2015/12/03/retrocomputing-on-a-chip/
+   * Originální ROM image existuje (např. repozitář maly/fpmi, soubor
+   * monitor/pmi80_monitor.bin; MAME uvádí CRC32 b93f4407), ale v této verzi
+   * vložen není – monitor níže je rekonstrukce podle dokumentace.
+   * ========================================================================*/
+
+  /* --------------------------------------------------------------------------
+   * 1. Klávesnice a font sedmisegmentového displeje
+   * Fyzická klávesnice má 25 kláves, elektricky je ale zapojená jako matice
+   * 3 řádky × 9 sloupců. Sloupce odpovídají výběru pozice displeje (PC0–PC3),
+   * řádky se čtou na PC4–PC6. RE a I vedou přímo na RESET a INT procesoru.
+   * ------------------------------------------------------------------------*/
+  const KEY_LAYOUT = [
+    { label: 'RE', sub: '',   type: 'sys', code: 'RE', pc: 'Escape' },
+    { label: 'I',  sub: '',   type: 'sys', code: 'I',  pc: 'i' },
+    { label: 'EX', sub: '',   type: 'cmd', code: 0x91, pc: 'x' },
+    { label: 'R',  sub: '',   type: 'cmd', code: 0x9A, pc: 'r' },
+    { label: 'BR', sub: '',   type: 'cmd', code: 0x97, pc: 'p' },
+    { label: 'C',  sub: '',   type: 'hex', code: 0x8C, pc: 'c' },
+    { label: 'D',  sub: 'DE', type: 'hex', code: 0x8D, pc: 'd' },
+    { label: 'E',  sub: '',   type: 'hex', code: 0x8E, pc: 'e' },
+    { label: 'F',  sub: '',   type: 'hex', code: 0x8F, pc: 'f' },
+    { label: 'M',  sub: '',   type: 'cmd', code: 0x92, pc: 'm' },
+    { label: '8',  sub: 'SP', type: 'hex', code: 0x88, pc: '8' },
+    { label: '9',  sub: 'HL', type: 'hex', code: 0x89, pc: '9' },
+    { label: 'A',  sub: 'AF', type: 'hex', code: 0x8A, pc: 'a' },
+    { label: 'B',  sub: 'BC', type: 'hex', code: 0x8B, pc: 'b' },
+    { label: 'L',  sub: '',   type: 'cmd', code: 0x93, pc: 'l' },
+    { label: '4',  sub: '',   type: 'hex', code: 0x84, pc: '4' },
+    { label: '5',  sub: '',   type: 'hex', code: 0x85, pc: '5' },
+    { label: '6',  sub: '',   type: 'hex', code: 0x86, pc: '6' },
+    { label: '7',  sub: '',   type: 'hex', code: 0x87, pc: '7' },
+    { label: 'S',  sub: '',   type: 'cmd', code: 0x94, pc: 's' },
+    { label: '0',  sub: '',   type: 'hex', code: 0x80, pc: '0' },
+    { label: '1',  sub: '',   type: 'hex', code: 0x81, pc: '1' },
+    { label: '2',  sub: '',   type: 'hex', code: 0x82, pc: '2' },
+    { label: '3',  sub: '',   type: 'hex', code: 0x83, pc: '3' },
+    { label: '=',  sub: '',   type: 'eq',  code: 0x90, pc: 'Enter' }
+  ];
+
+  // Tabulka kláves monitoru (TAB KEY): index = řádek*9 + sloupec (pozice displeje).
+  // Hodnota je kód klávesy, 0xFF znamená prázdné místo matice.
+  const TAB_KEY = [
+    0x81,0x85,0x89,0x8C,0x8D,0x91,0x88,0x84,0x80,
+    0x83,0x87,0x8B,0x8E,0x8F,0x9A,0x8A,0x86,0x82,
+    0x90,0xFF,0xFF,0x92,0x97,0xFF,0x93,0x94,0xFF
+  ];
+
+  // Segmenty aktivní v nule: bit0=a, bit1=b, bit2=c, bit3=d, bit4=e, bit5=f, bit6=g.
+  // Kódy znaků 00H–23H odpovídají tabulce monitoru PMI-80.
+  const CHAR_SEGS_ACTIVE_LOW = {
+    0x00:0x40,0x01:0x79,0x02:0x24,0x03:0x30,0x04:0x19,0x05:0x12,0x06:0x02,0x07:0x78,
+    0x08:0x00,0x09:0x10,0x0A:0x08,0x0B:0x03,0x0C:0x46,0x0D:0x21,0x0E:0x06,0x0F:0x0E,
+    0x10:0x07,0x11:0x23,0x12:0x2F,0x13:0x0C,0x14:0x47,0x15:0x63,0x16:0x2B,0x17:0x61,
+    0x18:0x37,0x19:0x7F,0x1A:0x09,0x1B:0x48,0x1C:0x0B,0x1D:0x2C,0x1E:0x5D,0x1F:0x3F,
+    0x20:0x42,0x21:0x61,0x22:0x79,0x23:0x11
+  };
+  // Pomocný převod kódu znaku na písmeno pro testy a ladění (ne pro displej).
+  const CHAR_TEXT = '0123456789ABCDEFtorPLunJ= H Mh?"-GJ IY';
+
+  const hex2 = (n) => (n & 0xFF).toString(16).toUpperCase().padStart(2, '0');
+  const hex4 = (n) => (n & 0xFFFF).toString(16).toUpperCase().padStart(4, '0');
+  const bin8 = (n) => (n & 0xFF).toString(2).padStart(8, '0');
+  const REGS = ['B','C','D','E','H','L','M','A'];
+  const RPS = ['B','D','H','SP'];
+  const CONDS = ['NZ','Z','NC','C','PO','PE','P','M'];
+
+  /* --------------------------------------------------------------------------
+   * 2. Paměť: ROM 0000H–03FFH, druhá EPROM 0400H–07FFH (neosazená = FFH),
+   *    RAM 1C00H–1FFFH a zrcadlení 2000H–3FFFH na 0000H–1FFFH.
+   *    Adresový dekodér PMI-80 prakticky ignoruje vyšší bity, proto se
+   *    fyzická adresa počítá jako addr & 1FFFH.
+   * ------------------------------------------------------------------------*/
+  const rom = new Uint8Array(0x0400).fill(0xFF);
+  const ram = new Uint8Array(0x0400).fill(0xFF);
+
+  const bus = { addr:0, data:0, op:'ROM ČTENÍ', cls:'rom-read', asm:'NOP', cycles:0 };
+  function recordBus(addr, data, op, cls, asmText) {
+    bus.addr = addr & 0xFFFF; bus.data = data & 0xFF; bus.op = op; bus.cls = cls;
+    if (asmText) bus.asm = asmText;
+  }
+  function memRead(addr, record = true) {
+    const a = addr & 0xFFFF, phys = a & 0x1FFF;
+    let d = 0xFF, op = 'ROM ČTENÍ', cls = 'rom-read';
+    if (phys < 0x0400) d = rom[phys];
+    else if (phys >= 0x1C00) { d = ram[phys - 0x1C00]; op = 'RAM ČTENÍ'; cls = 'ram-read'; }
+    if (record) recordBus(a, d, op, cls);
+    return d;
+  }
+  function memWrite(addr, val) {
+    const a = addr & 0xFFFF, phys = a & 0x1FFF, d = val & 0xFF;
+    if (phys >= 0x1C00) ram[phys - 0x1C00] = d; // zápis do ROM se ignoruje
+    recordBus(a, d, 'RAM ZÁPIS', 'ram-write');
+  }
+  // Přímý přístup pro assembler/testy – stále jen do RAM, ROM přepsat nejde.
+  function pokeRam(addr, val) {
+    const phys = addr & 0x1FFF;
+    if (phys < 0x1C00) throw new Error('Adresa ' + hex4(addr) + 'H není v RAM (1C00H–1FFFH).');
+    ram[phys - 0x1C00] = val & 0xFF;
+  }
+
+  /* --------------------------------------------------------------------------
+   * 3. Obvody 8255 a virtuální magnetofon
+   * Hlavní 8255: F8H=PA (segmenty + magnetofon), F9H=PB (uživatelský port),
+   * FAH=PC (výběr pozice a řádky klávesnice + vstup z magnetofonu na PC7),
+   * FBH=řídicí slovo. Druhý 8255 na F4H–F7H je uživatelský, všechny vstupy
+   * jsou v klidu v jedničce. Směry portů se řídí řídicím slovem (režim 0),
+   * včetně bitového nastavování PC (BSR, řídicí slovo s bitem 7 = 0).
+   * ------------------------------------------------------------------------*/
+  const pressedKeys = new Set(); // kódy právě držených kláves (fyzický stav)
+  const digitSegs = new Uint8Array(9).fill(0x7F);
+  const digitLastUpdate = new Float64Array(9);
+  let activeMuxDigit = -1;
+
+  // Magnetofon: výstup se dekóduje z PA6 vzorkovaného na náběžné hraně PA7,
+  // vstup se přehrává jako bitový proud na PC7 s periodou TAPE_BIT_T T-stavů.
+  const TAPE_BIT_T = 2700;
+  let tapeOutBytes = [];
+  let tapeOutBits = [];
+  let tapePrevPa7 = 0;
+  let tapeInBits = null;      // pole bitů čekající na přehrání
+  let tapeInStartCycle = null;
+  let monitorLabels = {}; // adresy rutin monitoru pro bránu magnetofonu
+
+  function tapeCaptureBit(bit) {
+    tapeOutBits.push(bit & 1);
+    // Rámec: start bit 1, 8 datových bitů LSB první, stop bit 0.
+    while (tapeOutBits.length >= 10) {
+      if (tapeOutBits[0] !== 1) { tapeOutBits.shift(); continue; }
+      if (tapeOutBits[9] !== 0) { tapeOutBits.shift(); continue; }
+      let v = 0;
+      for (let i = 0; i < 8; i++) v |= tapeOutBits[1 + i] << i;
+      tapeOutBytes.push(v);
+      tapeOutBits.splice(0, 10);
+    }
+  }
+  // Páska je surový proud bajtů jako na originálu: příkaz S zapíše přesně
+  // zadaný počet bajtů, příkaz L přesně zadaný počet načte. Soubor z S se
+  // stahuje tlačítkem v panelu magnetofonu, soubor pro L se tamtéž vybírá.
+  function tapeLoadBytes(bytes) {
+    const bits = [];
+    for (let i = 0; i < 24; i++) bits.push(0); // zaváděcí ticho
+    for (const b of bytes) {
+      bits.push(1);
+      for (let i = 0; i < 8; i++) bits.push((b >> i) & 1);
+      bits.push(0);
+    }
+    for (let i = 0; i < 24; i++) bits.push(0);
+    tapeInBits = bits;
+    tapeInStartCycle = null; // začne hrát až při prvním čtení v rutině TIN
+  }
+  function tapeInLevel() {
+    if (!tapeInBits) return 0;
+    if (tapeInStartCycle === null) {
+      // Přehrávání spustí až rutina TIN, ne skenování klávesnice v DISP.
+      const inTin = (bus.lastPc >= (monitorLabels.TIN_I ?? 0x1BE) &&
+                     bus.lastPc < (monitorLabels.TPREV ?? 0x1D0)) ||
+                    bus.lastPc >= (monitorLabels.TI_BODY ?? 0x3E8);
+      if (!inTin) return 0;
+      tapeInStartCycle = bus.cycles;
+    }
+    const idx = Math.floor((bus.cycles - tapeInStartCycle) / TAPE_BIT_T);
+    if (idx >= tapeInBits.length) return 0;
+    return tapeInBits[idx];
+  }
+
+  function makePpi(isMain) {
+    return {
+      isMain, ctrl: 0x9B, // po resetu jsou všechny porty vstupy
+      latchA: 0, latchB: 0, latchC: 0,
+      dirA: 1, dirB: 1, dirCu: 1, dirCl: 1, // 1 = vstup, 0 = výstup
+      read(portIdx) {
+        if (portIdx === 0) return this.dirA ? 0xFF : this.latchA;
+        if (portIdx === 1) return this.dirB ? 0xFF : this.latchB;
+        if (portIdx === 2) {
+          let v = 0;
+          // Horní polovina PC: vstupy z klávesnice/magnetofonu, jinak latch.
+          if (this.dirCu) {
+            v |= 0xF0;
+            if (this.isMain) {
+              const digit = (~this.latchC) & 0x0F;
+              if (digit < 9) {
+                for (let row = 0; row < 3; row++) {
+                  const code = TAB_KEY[row * 9 + digit];
+                  if (code !== 0xFF && pressedKeys.has(code)) v &= ~(1 << (4 + row));
+                }
+              }
+              if (!tapeInLevel()) v &= ~0x80; else v |= 0x80;
+            }
+          } else v |= this.latchC & 0xF0;
+          v |= this.dirCl ? 0x0F : (this.latchC & 0x0F);
+          return v & 0xFF;
+        }
+        return 0xFF; // řídicí registr se nečte
+      },
+      write(portIdx, d) {
+        d &= 0xFF;
+        if (portIdx === 3) {
+          if (d & 0x80) {
+            // Nastavení režimu (jen režim 0 má smysl pro PMI-80).
+            this.ctrl = d;
+            this.dirA = (d >> 4) & 1; this.dirCu = (d >> 3) & 1;
+            this.dirB = (d >> 1) & 1; this.dirCl = d & 1;
+            this.latchA = this.latchB = this.latchC = 0; // 8255 maže výstupy
+            if (this.isMain) { activeMuxDigit = -1; tapePrevPa7 = 0; }
+          } else {
+            // BSR: nastavit/shodit jeden bit PC.
+            const bit = (d >> 1) & 7;
+            if (d & 1) this.latchC |= (1 << bit); else this.latchC &= ~(1 << bit);
+            if (this.isMain) this.afterPcWrite();
+          }
+          return;
+        }
+        if (portIdx === 0) {
+          const prev = this.latchA;
+          this.latchA = d;
+          if (this.isMain && !this.dirA) {
+            if (activeMuxDigit >= 0 && activeMuxDigit < 9) {
+              digitSegs[activeMuxDigit] = d & 0x7F;
+              digitLastUpdate[activeMuxDigit] = performance.now();
+            }
+            const pa7 = (d >> 7) & 1;
+            const inTout = bus.lastPc >= (monitorLabels.SENDBIT ?? 0x87) &&
+                           bus.lastPc < (monitorLabels.CLEAR ?? 0xAB);
+            if (pa7 && !tapePrevPa7 && inTout) tapeCaptureBit((d >> 6) & 1);
+            tapePrevPa7 = pa7;
+            void prev;
+          }
+        } else if (portIdx === 1) {
+          if (!this.dirB) this.latchB = d; // zápis na vstupní port nemá účinek
+        } else if (portIdx === 2) {
+          this.latchC = d;
+          if (this.isMain) this.afterPcWrite();
+        }
+      },
+      afterPcWrite() {
+        const digit = (~this.latchC) & 0x0F;
+        activeMuxDigit = (!this.dirCl && digit < 9) ? digit : -1;
+        // Po přepnutí pozice se segmenty překreslí až dalším zápisem na PA;
+        // pro pomalé krokování ukážeme aktuální PA hned.
+        if (activeMuxDigit >= 0 && !this.dirA) {
+          digitSegs[activeMuxDigit] = this.latchA & 0x7F;
+          digitLastUpdate[activeMuxDigit] = performance.now();
+        }
+      },
+      reset() {
+        this.ctrl = 0x9B; this.latchA = this.latchB = this.latchC = 0;
+        this.dirA = this.dirB = this.dirCu = this.dirCl = 1;
+      }
+    };
+  }
+  const ppi = makePpi(true);   // F8H–FBH
+  const ppi2 = makePpi(false); // F4H–F7H (uživatelský)
+
+  function ioRead(port) {
+    const p = port & 0xFF;
+    let val = 0xFF;
+    if (p >= 0xF8 && p <= 0xFB) val = ppi.read(p - 0xF8);
+    else if (p >= 0xF4 && p <= 0xF7) val = ppi2.read(p - 0xF4);
+    recordBus(p, val, 'I/O ČTENÍ 8255', 'io-rw');
+    return val;
+  }
+  function ioWrite(port, val) {
+    const p = port & 0xFF, d = val & 0xFF;
+    if (p >= 0xF8 && p <= 0xFB) ppi.write(p - 0xF8, d);
+    else if (p >= 0xF4 && p <= 0xF7) ppi2.write(p - 0xF4, d);
+    recordBus(p, d, 'I/O ZÁPIS 8255', 'io-rw');
+  }
+
+  /* --------------------------------------------------------------------------
+   * 4. Assembler 8080 – úplný, sjednocený s jádrem.
+   * Podporuje návěští (i bez dvojtečky před EQU), ORG, EQU, DB, DW, DS,
+   * čísla hex s H, 0x, binární s B i desítková. Co assembler přeloží,
+   * to procesor také vykoná – a naopak.
+   * ------------------------------------------------------------------------*/
+  function parseNumber(str, labels) {
+    const s = String(str).trim().toUpperCase();
+    if (labels && Object.prototype.hasOwnProperty.call(labels, s)) return labels[s];
+    const expr = s.match(/^([A-Z_][\w]*)([+-].+)$/);
+    if (expr && labels && Object.prototype.hasOwnProperty.call(labels, expr[1]))
+      return labels[expr[1]] + parseNumber(expr[2], labels);
+    if (/^[0-9A-F]+H$/.test(s)) return parseInt(s.slice(0, -1), 16);
+    if (/^0X[0-9A-F]+$/.test(s)) return parseInt(s.slice(2), 16);
+    if (/^[01]+B$/.test(s)) return parseInt(s.slice(0, -1), 2);
+    if (/^[+-]?[0-9]+$/.test(s)) return parseInt(s, 10);
+    throw new Error('Neznámé číslo nebo návěští: "' + str + '"');
+  }
+  function regCode(r) {
+    const idx = REGS.indexOf(String(r).trim().toUpperCase());
+    if (idx === -1) throw new Error('Neplatný registr: "' + r + '"');
+    return idx;
+  }
+  function rpCode(r, allowSP) {
+    const up = String(r).trim().toUpperCase();
+    if (up === 'B' || up === 'BC') return 0;
+    if (up === 'D' || up === 'DE') return 1;
+    if (up === 'H' || up === 'HL') return 2;
+    if (allowSP && up === 'SP') return 3;
+    if (!allowSP && up === 'PSW') return 3;
+    throw new Error('Neplatný pár registrů: "' + r + '"');
+  }
+
+  function assemble8080(source) {
+    const parsed = [];
+    const lines = String(source).split(/\r?\n/);
+    for (let i = 0; i < lines.length; i++) {
+      const lineNo = i + 1;
+      let work = lines[i].split(';')[0].trim();
+      if (!work) continue;
+      // Kompatibilita se starými výpisy: přeskočit hex bajty na začátku řádku.
+      const MNEMONICS = ['NOP','HLT','MOV','MVI','INR','DCR','ADD','ADC','SUB','SBB','ANA','XRA','ORA','CMP',
+        'ADI','ACI','SUI','SBI','ANI','XRI','ORI','CPI','LXI','INX','DCX','DAD','STAX','LDAX','SHLD','LHLD',
+        'STA','LDA','RLC','RRC','RAL','RAR','DAA','CMA','STC','CMC','JMP','CALL','RET','PUSH','POP','RST',
+        'IN','OUT','XTHL','PCHL','XCHG','DI','EI','SPHL','DB','DW','DS','ORG','EQU',
+        'JNZ','JZ','JNC','JC','JPO','JPE','JP','JM','CNZ','CZ','CNC','CC','CPO','CPE','CP','CM',
+        'RNZ','RZ','RNC','RC','RPO','RPE','RP','RM'];
+      while (/^[0-9A-Fa-f]{2}\s+/.test(work)) {
+        const first = work.split(/\s+/)[0].toUpperCase();
+        if (MNEMONICS.includes(first)) break;
+        work = work.slice(work.split(/\s+/)[0].length).trim();
+      }
+      if (!work) continue;
+      let label = null;
+      const colon = work.indexOf(':');
+      if (colon !== -1) { label = work.slice(0, colon).trim().toUpperCase(); work = work.slice(colon + 1).trim(); }
+      if (!work) { parsed.push({ lineNo, label, mnemonic:null, args:[], raw:work }); continue; }
+      // Návěští bez dvojtečky před EQU: "CLEAR EQU 00ABH"
+      let m = work.match(/^([A-Za-z_][\w]*)\s+EQU\s+(.+)$/i);
+      if (m && !label) {
+        parsed.push({ lineNo, label:m[1].toUpperCase(), mnemonic:'EQU', args:[m[2].trim()], raw:work });
+        continue;
+      }
+      m = work.match(/^(\.?[A-Za-z]+)(?:\s+(.*))?$/);
+      if (!m) throw new Error('Řádek ' + lineNo + ': nelze rozpoznat instrukci "' + work + '"');
+      const mnemonic = m[1].replace(/^\./, '').toUpperCase();
+      const args = m[2] ? m[2].split(',').map(a => a.trim()).filter(Boolean) : [];
+      parsed.push({ lineNo, label, mnemonic, args, raw: work });
+    }
+
+    function encode(item, pass, labels) {
+      const { lineNo, mnemonic, args } = item;
+      if (!mnemonic) return [];
+      const need = (n) => { if (args.length !== n) throw new Error('Řádek ' + lineNo + ': "' + mnemonic + '" vyžaduje ' + n + ' argument(y).'); };
+      const v8 = (s) => pass === 2 ? parseNumber(s, labels) & 0xFF : 0;
+      const v16 = (s) => pass === 2 ? parseNumber(s, labels) & 0xFFFF : 0;
+      const w16 = (op, s) => { const w = v16(s); return [op, w & 0xFF, (w >> 8) & 0xFF]; };
+      const aluReg = { ADD:0x80, ADC:0x88, SUB:0x90, SBB:0x98, ANA:0xA0, XRA:0xA8, ORA:0xB0, CMP:0xB8 };
+      const aluImm = { ADI:0xC6, ACI:0xCE, SUI:0xD6, SBI:0xDE, ANI:0xE6, XRI:0xEE, ORI:0xF6, CPI:0xFE };
+      if (mnemonic in aluReg) { need(1); return [aluReg[mnemonic] | regCode(args[0])]; }
+      if (mnemonic in aluImm) { need(1); return [aluImm[mnemonic], v8(args[0])]; }
+      const jumpCond = CONDS.map(c => 'J' + c), callCond = CONDS.map(c => 'C' + c), retCond = CONDS.map(c => 'R' + c);
+      if (jumpCond.includes(mnemonic)) { need(1); return w16(0xC2 | (jumpCond.indexOf(mnemonic) << 3), args[0]); }
+      if (callCond.includes(mnemonic)) { need(1); return w16(0xC4 | (callCond.indexOf(mnemonic) << 3), args[0]); }
+      if (retCond.includes(mnemonic)) { need(0); return [0xC0 | (retCond.indexOf(mnemonic) << 3)]; }
+      switch (mnemonic) {
+        case 'DB': return args.map(a => v8(a));
+        case 'DW': { const out = []; for (const a of args) { const w = v16(a); out.push(w & 0xFF, (w >> 8) & 0xFF); } return out; }
+        case 'DS': need(1); return new Array(pass === 2 ? parseNumber(args[0], labels) : parseNumber(args[0], {})).fill(0);
+        case 'NOP': return [0x00]; case 'HLT': return [0x76];
+        case 'RET': return [0xC9]; case 'EI': return [0xFB]; case 'DI': return [0xF3];
+        case 'RLC': return [0x07]; case 'RRC': return [0x0F];
+        case 'RAL': return [0x17]; case 'RAR': return [0x1F];
+        case 'DAA': return [0x27]; case 'CMA': return [0x2F];
+        case 'STC': return [0x37]; case 'CMC': return [0x3F];
+        case 'PCHL': return [0xE9]; case 'SPHL': return [0xF9];
+        case 'XCHG': return [0xEB]; case 'XTHL': return [0xE3];
+        case 'MOV': need(2); if (args[0].toUpperCase()==='M' && args[1].toUpperCase()==='M') throw new Error('Řádek '+lineNo+': MOV M,M neexistuje (je to HLT).');
+          return [0x40 | (regCode(args[0]) << 3) | regCode(args[1])];
+        case 'MVI': need(2); return [0x06 | (regCode(args[0]) << 3), v8(args[1])];
+        case 'INR': need(1); return [0x04 | (regCode(args[0]) << 3)];
+        case 'DCR': need(1); return [0x05 | (regCode(args[0]) << 3)];
+        case 'LXI': need(2); return w16(0x01 | (rpCode(args[0], true) << 4), args[1]);
+        case 'INX': need(1); return [0x03 | (rpCode(args[0], true) << 4)];
+        case 'DCX': need(1); return [0x0B | (rpCode(args[0], true) << 4)];
+        case 'DAD': need(1); return [0x09 | (rpCode(args[0], true) << 4)];
+        case 'PUSH': need(1); return [0xC5 | (rpCode(args[0], false) << 4)];
+        case 'POP': need(1); return [0xC1 | (rpCode(args[0], false) << 4)];
+        case 'LDAX': need(1); return [0x0A | (rpCode(args[0], false) << 4)];
+        case 'STAX': need(1); return [0x02 | (rpCode(args[0], false) << 4)];
+        case 'LDA': need(1); return w16(0x3A, args[0]);
+        case 'STA': need(1); return w16(0x32, args[0]);
+        case 'LHLD': need(1); return w16(0x2A, args[0]);
+        case 'SHLD': need(1); return w16(0x22, args[0]);
+        case 'IN': need(1); return [0xDB, v8(args[0])];
+        case 'OUT': need(1); return [0xD3, v8(args[0])];
+        case 'JMP': need(1); return w16(0xC3, args[0]);
+        case 'CALL': need(1); return w16(0xCD, args[0]);
+        case 'RST': { need(1); const n = pass === 2 ? parseNumber(args[0], labels) : 0;
+          if (n < 0 || n > 7) throw new Error('Řádek ' + lineNo + ': RST musí být 0–7.');
+          return [0xC7 | (n << 3)]; }
+        default: throw new Error('Řádek ' + lineNo + ': neznámá instrukce "' + mnemonic + '"');
+      }
+    }
+
+    const labels = {};
+    let pc = 0x1C00;
+    for (const item of parsed) {
+      if (item.mnemonic === 'EQU') {
+        if (!item.label || item.args.length !== 1) throw new Error('Řádek ' + item.lineNo + ': EQU vyžaduje návěští a hodnotu.');
+        labels[item.label] = parseNumber(item.args[0], labels) & 0xFFFF; continue;
+      }
+      if (item.label) {
+        if (labels[item.label] !== undefined) throw new Error('Řádek ' + item.lineNo + ': duplicitní návěští ' + item.label);
+        labels[item.label] = pc;
+      }
+      if (item.mnemonic === 'ORG') { pc = parseNumber(item.args[0], labels) & 0xFFFF; continue; }
+      pc = (pc + encode(item, 1, labels).length) & 0xFFFF;
+    }
+    const listing = [];
+    let startAddr = null;
+    pc = 0x1C00;
+    for (const item of parsed) {
+      if (item.mnemonic === 'EQU') continue;
+      if (item.mnemonic === 'ORG') { pc = parseNumber(item.args[0], labels) & 0xFFFF; continue; }
+      const bytes = encode(item, 2, labels);
+      if (bytes.length) {
+        if (startAddr === null) startAddr = pc;
+        listing.push({ addr: pc, bytes, text: item.raw });
+        pc = (pc + bytes.length) & 0xFFFF;
+      }
+    }
+    return { startAddr: startAddr ?? 0x1C00, listing, labels };
+  }
+
+  function loadAssembled(res) {
+    let total = 0;
+    for (const row of res.listing) {
+      for (let i = 0; i < row.bytes.length; i++) { pokeRam(row.addr + i, row.bytes[i]); total++; }
+    }
+    // Adresu startu předvyplníme monitoru, aby EX stačilo potvrdit klávesou =.
+    pokeRam(0x1FF8, res.startAddr & 0xFF);
+    pokeRam(0x1FF9, (res.startAddr >> 8) & 0xFF);
+    return total;
+  }
+
+  /* --------------------------------------------------------------------------
+   * 5. Procesor MHB 8080A – úplná instrukční sada, příznaky a T-stavy.
+   * Příznak AC: u sčítání přenos z bitu 3, u odčítání výpůjčka do bitu 4,
+   * u ANA podle bitu 3 z (A OR operand) – přesně jak to dělá 8080.
+   * EI povolí přerušení až po následující instrukci.
+   * ------------------------------------------------------------------------*/
+  const cpu = {
+    a:0,b:0,c:0,d:0,e:0,h:0,l:0, sp:0x1FD9, pc:0,
+    s:0,z:0,ac:0,p:0,cy:0, inte:0, halted:false, eiDelay:0, intPending:false
+  };
+  const getF = () => (cpu.s<<7)|(cpu.z<<6)|(cpu.ac<<4)|(cpu.p<<2)|0x02|cpu.cy;
+  function setF(v){ cpu.s=(v>>7)&1; cpu.z=(v>>6)&1; cpu.ac=(v>>4)&1; cpu.p=(v>>2)&1; cpu.cy=v&1; }
+  function parity(v){ v&=0xFF; v^=v>>4; v^=v>>2; v^=v>>1; return (~v)&1; }
+  function setZSP(v){ const b=v&0xFF; cpu.z=b===0?1:0; cpu.s=(b>>7)&1; cpu.p=parity(b); }
+  const getHL=()=>((cpu.h<<8)|cpu.l)&0xFFFF, getBC=()=>((cpu.b<<8)|cpu.c)&0xFFFF, getDE=()=>((cpu.d<<8)|cpu.e)&0xFFFF;
+  function setHL(v){cpu.h=(v>>8)&0xFF;cpu.l=v&0xFF;}
+  function setBC(v){cpu.b=(v>>8)&0xFF;cpu.c=v&0xFF;}
+  function setDE(v){cpu.d=(v>>8)&0xFF;cpu.e=v&0xFF;}
+  function getRP(i){ return [getBC(),getDE(),getHL(),cpu.sp][i]; }
+  function setRP(i,v){ [setBC,setDE,setHL,(x)=>{cpu.sp=x&0xFFFF;}][i](v&0xFFFF); }
+  function getReg(i){
+    return [cpu.b,cpu.c,cpu.d,cpu.e,cpu.h,cpu.l,null,cpu.a][i] ?? memRead(getHL());
+  }
+  function setReg(i,v){
+    v&=0xFF;
+    if(i===0)cpu.b=v; else if(i===1)cpu.c=v; else if(i===2)cpu.d=v; else if(i===3)cpu.e=v;
+    else if(i===4)cpu.h=v; else if(i===5)cpu.l=v; else if(i===6)memWrite(getHL(),v); else cpu.a=v;
+  }
+  function push16(v){
+    cpu.sp=(cpu.sp-1)&0xFFFF; memWrite(cpu.sp,(v>>8)&0xFF);
+    cpu.sp=(cpu.sp-1)&0xFFFF; memWrite(cpu.sp,v&0xFF);
+  }
+  function pop16(){
+    const lo=memRead(cpu.sp); cpu.sp=(cpu.sp+1)&0xFFFF;
+    const hi=memRead(cpu.sp); cpu.sp=(cpu.sp+1)&0xFFFF;
+    return ((hi<<8)|lo)&0xFFFF;
+  }
+  function alu(kind, val){
+    const a=cpu.a, v=val&0xFF;
+    if(kind===0||kind===1){ // ADD / ADC
+      const cy=kind===1?cpu.cy:0, r=a+v+cy;
+      cpu.ac=((a&0xF)+(v&0xF)+cy)>0xF?1:0; cpu.cy=r>0xFF?1:0;
+      cpu.a=r&0xFF; setZSP(cpu.a);
+    } else if(kind===2||kind===3||kind===7){ // SUB / SBB / CMP
+      const cy=kind===3?cpu.cy:0, r=a-v-cy;
+      cpu.ac=((a&0xF)-(v&0xF)-cy)<0?1:0; cpu.cy=r<0?1:0;
+      setZSP(r&0xFF);
+      if(kind!==7) cpu.a=r&0xFF;
+    } else if(kind===4){ // ANA
+      cpu.ac=((a|v)>>3)&1; cpu.cy=0; cpu.a=a&v; setZSP(cpu.a);
+    } else if(kind===5){ cpu.ac=0; cpu.cy=0; cpu.a=a^v; setZSP(cpu.a); }
+    else { cpu.ac=0; cpu.cy=0; cpu.a=a|v; setZSP(cpu.a); }
+  }
+  function condTrue(i){
+    return [!cpu.z,cpu.z,!cpu.cy,cpu.cy,!cpu.p,cpu.p,!cpu.s,cpu.s][i] ? true : false;
+  }
+
+  // T-stavy podle dokumentace 8080 (podmíněné skoky/volání/návraty zvlášť).
+  const TSTATES = new Uint8Array(256).fill(4);
+  (function fillT(){
+    const set=(ops,t)=>ops.forEach(o=>TSTATES[o]=t);
+    set([0x01,0x11,0x21,0x31],10); set([0x02,0x12,0x0A,0x1A],7);
+    set([0x03,0x13,0x23,0x33,0x0B,0x1B,0x2B,0x3B],5);
+    set([0x09,0x19,0x29,0x39],10); set([0x22,0x2A],16); set([0x32,0x3A],13);
+    set([0xC3,0xCB],10); set([0xCD,0xDD,0xED,0xFD],17); set([0xC9,0xD9],10);
+    set([0xC5,0xD5,0xE5,0xF5],11); set([0xC1,0xD1,0xE1,0xF1],10);
+    set([0xDB,0xD3],10); set([0xE3],18); set([0xE9,0xF9,0xEB],5); set([0x76],7);
+    for(let i=0;i<8;i++){
+      TSTATES[0xC7|(i<<3)]=11;               // RST
+      TSTATES[0xC2|(i<<3)]=10;               // Jcond
+      TSTATES[0xC4|(i<<3)]=11;               // Ccond (nesplněno; splněno 17)
+      TSTATES[0xC0|(i<<3)]=5;                // Rcond (nesplněno; splněno 11)
+      TSTATES[0x06|(i<<3)]= i===6?10:7;      // MVI
+      TSTATES[0x04|(i<<3)]= i===6?10:5;      // INR
+      TSTATES[0x05|(i<<3)]= i===6?10:5;      // DCR
+    }
+    for(let op=0x40;op<0x80;op++) if(op!==0x76) TSTATES[op]=((op&7)===6||((op>>3)&7)===6)?7:5;
+    for(let op=0x80;op<0xC0;op++) TSTATES[op]=(op&7)===6?7:4;
+    [0xC6,0xCE,0xD6,0xDE,0xE6,0xEE,0xF6,0xFE].forEach(o=>TSTATES[o]=7);
+  })();
+
+  function disasmAt(addr){
+    const op=memRead(addr,false), b1=memRead(addr+1,false), b2=memRead(addr+2,false);
+    const w=hex4((b2<<8)|b1)+'H', imm=hex2(b1)+'H';
+    if(op===0x76) return 'HLT';
+    if((op&0xC0)===0x40) return 'MOV '+REGS[(op>>3)&7]+', '+REGS[op&7];
+    if((op&0xC0)===0x80) return ['ADD','ADC','SUB','SBB','ANA','XRA','ORA','CMP'][(op>>3)&7]+' '+REGS[op&7];
+    if((op&0xC7)===0x06) return 'MVI '+REGS[(op>>3)&7]+', '+imm;
+    if((op&0xC7)===0x04) return 'INR '+REGS[(op>>3)&7];
+    if((op&0xC7)===0x05) return 'DCR '+REGS[(op>>3)&7];
+    if((op&0xCF)===0x01) return 'LXI '+RPS[(op>>4)&3]+', '+w;
+    if((op&0xCF)===0x03) return 'INX '+RPS[(op>>4)&3];
+    if((op&0xCF)===0x0B) return 'DCX '+RPS[(op>>4)&3];
+    if((op&0xCF)===0x09) return 'DAD '+RPS[(op>>4)&3];
+    if((op&0xCF)===0xC5) return 'PUSH '+['B','D','H','PSW'][(op>>4)&3];
+    if((op&0xCF)===0xC1) return 'POP '+['B','D','H','PSW'][(op>>4)&3];
+    if((op&0xC7)===0xC7) return 'RST '+((op>>3)&7);
+    if((op&0xC7)===0xC2) return 'J'+CONDS[(op>>3)&7]+' '+w;
+    if((op&0xC7)===0xC4) return 'C'+CONDS[(op>>3)&7]+' '+w;
+    if((op&0xC7)===0xC0) return 'R'+CONDS[(op>>3)&7];
+    const aluImm={0xC6:'ADI',0xCE:'ACI',0xD6:'SUI',0xDE:'SBI',0xE6:'ANI',0xEE:'XRI',0xF6:'ORI',0xFE:'CPI'};
+    if(aluImm[op]) return aluImm[op]+' '+imm;
+    const single={0x00:'NOP',0x02:'STAX B',0x12:'STAX D',0x0A:'LDAX B',0x1A:'LDAX D',
+      0x07:'RLC',0x0F:'RRC',0x17:'RAL',0x1F:'RAR',0x27:'DAA',0x2F:'CMA',0x37:'STC',0x3F:'CMC',
+      0x22:'SHLD '+w,0x2A:'LHLD '+w,0x32:'STA '+w,0x3A:'LDA '+w,
+      0xC3:'JMP '+w,0xCB:'JMP '+w,0xCD:'CALL '+w,0xDD:'CALL '+w,0xED:'CALL '+w,0xFD:'CALL '+w,
+      0xC9:'RET',0xD9:'RET',0xD3:'OUT '+imm,0xDB:'IN '+imm,
+      0xE3:'XTHL',0xE9:'PCHL',0xEB:'XCHG',0xF3:'DI',0xF9:'SPHL',0xFB:'EI'};
+    return single[op] || 'NOP (nedokumentovaný '+hex2(op)+'H)';
+  }
+
+  // Jeden krok procesoru; vrací počet spotřebovaných T-stavů.
+  function stepCPU(logIt=false){
+    // Přerušení klávesou I: RST 7, jen při povoleném přerušení (EI).
+    if(cpu.intPending && cpu.inte){
+      cpu.intPending=false; cpu.inte=0; cpu.halted=false;
+      push16(cpu.pc); cpu.pc=0x0038;
+      bus.cycles+=11; bus.asm='RST 7 (klávesa I)';
+      if(logIt) addLog(0x0038,0xFF,'INT RST 7','io-rw',bus.asm);
+      return 11;
+    }
+    if(cpu.halted){ bus.cycles+=4; return 4; } // HLT čeká na přerušení/reset
+
+    const pcBefore=cpu.pc; bus.lastPc=pcBefore;
+    const op=memRead(cpu.pc); cpu.pc=(cpu.pc+1)&0xFFFF;
+    bus.asm=disasmAt(pcBefore);
+    let t=TSTATES[op];
+    const fetch8=()=>{ const v=memRead(cpu.pc); cpu.pc=(cpu.pc+1)&0xFFFF; return v; };
+    const fetch16=()=>{ const lo=fetch8(); return ((fetch8()<<8)|lo)&0xFFFF; };
+
+    if(op===0x76){ cpu.halted=true; }
+    else if((op&0xC0)===0x40){ setReg((op>>3)&7,getReg(op&7)); }
+    else if((op&0xC0)===0x80){ alu((op>>3)&7,getReg(op&7)); }
+    else if((op&0xC7)===0x06){ setReg((op>>3)&7,fetch8()); }
+    else if((op&0xC7)===0x04){ const i=(op>>3)&7, old=getReg(i), r=(old+1)&0xFF;
+      cpu.ac=(old&0xF)===0xF?1:0; setReg(i,r); setZSP(r); }
+    else if((op&0xC7)===0x05){ const i=(op>>3)&7, old=getReg(i), r=(old-1)&0xFF;
+      cpu.ac=(old&0xF)===0?1:0; setReg(i,r); setZSP(r); }
+    else if((op&0xCF)===0x01){ setRP((op>>4)&3,fetch16()); }
+    else if((op&0xCF)===0x03){ const i=(op>>4)&3; setRP(i,(getRP(i)+1)&0xFFFF); }
+    else if((op&0xCF)===0x0B){ const i=(op>>4)&3; setRP(i,(getRP(i)-1)&0xFFFF); }
+    else if((op&0xCF)===0x09){ const s=getHL()+getRP((op>>4)&3);
+      cpu.cy=s>0xFFFF?1:0; setHL(s&0xFFFF); }
+    else if((op&0xCF)===0xC5){ const i=(op>>4)&3;
+      push16(i===3?((cpu.a<<8)|getF()):getRP(i)); }
+    else if((op&0xCF)===0xC1){ const i=(op>>4)&3, v=pop16();
+      if(i===3){ cpu.a=(v>>8)&0xFF; setF(v&0xFF); } else setRP(i,v); }
+    else if((op&0xC7)===0xC7){ push16(cpu.pc); cpu.pc=((op>>3)&7)*8; }
+    else if((op&0xC7)===0xC2){ const a=fetch16(); if(condTrue((op>>3)&7)) cpu.pc=a; }
+    else if((op&0xC7)===0xC4){ const a=fetch16();
+      if(condTrue((op>>3)&7)){ push16(cpu.pc); cpu.pc=a; t=17; } }
+    else if((op&0xC7)===0xC0){ if(condTrue((op>>3)&7)){ cpu.pc=pop16(); t=11; } }
+    else switch(op){
+      case 0x02: memWrite(getBC(),cpu.a); break;
+      case 0x12: memWrite(getDE(),cpu.a); break;
+      case 0x0A: cpu.a=memRead(getBC()); break;
+      case 0x1A: cpu.a=memRead(getDE()); break;
+      case 0x07: cpu.cy=(cpu.a>>7)&1; cpu.a=((cpu.a<<1)|cpu.cy)&0xFF; break;
+      case 0x0F: cpu.cy=cpu.a&1; cpu.a=((cpu.a>>1)|(cpu.cy<<7))&0xFF; break;
+      case 0x17: { const c=(cpu.a>>7)&1; cpu.a=((cpu.a<<1)|cpu.cy)&0xFF; cpu.cy=c; break; }
+      case 0x1F: { const c=cpu.a&1; cpu.a=((cpu.a>>1)|(cpu.cy<<7))&0xFF; cpu.cy=c; break; }
+      case 0x27: { // DAA – desetinná korekce po sčítání BCD
+        let correction=0;
+        if((cpu.a&0xF)>9||cpu.ac) correction|=0x06;
+        if(cpu.a>0x99||cpu.cy){ correction|=0x60; cpu.cy=1; }
+        const r=cpu.a+correction;
+        cpu.ac=((cpu.a&0xF)+(correction&0xF))>0xF?1:0;
+        cpu.a=r&0xFF; setZSP(cpu.a); break; }
+      case 0x2F: cpu.a=(~cpu.a)&0xFF; break;
+      case 0x37: cpu.cy=1; break;
+      case 0x3F: cpu.cy^=1; break;
+      case 0x22: { const a=fetch16(); memWrite(a,cpu.l); memWrite((a+1)&0xFFFF,cpu.h); break; }
+      case 0x2A: { const a=fetch16(); cpu.l=memRead(a); cpu.h=memRead((a+1)&0xFFFF); break; }
+      case 0x32: memWrite(fetch16(),cpu.a); break;
+      case 0x3A: cpu.a=memRead(fetch16()); break;
+      case 0xC6: alu(0,fetch8()); break; case 0xCE: alu(1,fetch8()); break;
+      case 0xD6: alu(2,fetch8()); break; case 0xDE: alu(3,fetch8()); break;
+      case 0xE6: alu(4,fetch8()); break; case 0xEE: alu(5,fetch8()); break;
+      case 0xF6: alu(6,fetch8()); break; case 0xFE: alu(7,fetch8()); break;
+      case 0xC3: case 0xCB: cpu.pc=fetch16(); break;
+      case 0xCD: case 0xDD: case 0xED: case 0xFD:
+        { const a=fetch16(); push16(cpu.pc); cpu.pc=a; break; }
+      case 0xC9: case 0xD9: cpu.pc=pop16(); break;
+      case 0xD3: ioWrite(fetch8(),cpu.a); break;
+      case 0xDB: cpu.a=ioRead(fetch8()); break;
+      case 0xE3: { const lo=memRead(cpu.sp), hi=memRead((cpu.sp+1)&0xFFFF);
+        memWrite(cpu.sp,cpu.l); memWrite((cpu.sp+1)&0xFFFF,cpu.h);
+        cpu.l=lo; cpu.h=hi; break; }
+      case 0xE9: cpu.pc=getHL(); break;
+      case 0xEB: { const d=getDE(); setDE(getHL()); setHL(d); break; }
+      case 0xF3: cpu.inte=0; cpu.eiDelay=0; break;
+      case 0xF9: cpu.sp=getHL(); break;
+      case 0xFB: cpu.eiDelay=2; break; // povolení až po další instrukci
+      default: break; // nedokumentované opkódy 08,10,18,20,28,30,38 = NOP
+    }
+    if(cpu.eiDelay>0){ cpu.eiDelay--; if(cpu.eiDelay===0) cpu.inte=1; }
+    bus.cycles+=t;
+    if(logIt) addLog(pcBefore,op,bus.op,bus.cls,bus.asm);
+    return t;
+  }
+
+  /* --------------------------------------------------------------------------
+   * 6. Monitor PMI-80 – rekonstrukce podle dokumentace, jako strojový kód.
+   * Služby na dokumentovaných adresách:
+   *   00AB CLEAR, 00BB OUTAD, 00D7 MODAD, 00F2 OUTDA, 00FB MODDA,
+   *   0116 OUTKE, 0140 DISP (CY=1 při stisknuté klávese, kód na 1FFEH),
+   *   02D4 TOUT (bajt z C na magnetofon), 0300 TIN (bajt z magnetofonu do C).
+   * Příkazy: M paměť, R registry (8=SP, 9=HL, A=AF, B=BC, D=DE; = další pár),
+   * EX spuštění, BR zarážka (RST 1) a spuštění, L/S magnetofon (soubor).
+   * RST 2–6 jsou v rekonstrukci zkratky služeb CLEAR/OUTKE/SHOWTEXT/
+ * PROMPT_MODAD/TOUT (úspora místa v 1 KB ROM).
+ * Zápisník monitoru: 1FD9 zásobník, 1FE6 obsluha přerušení, 1FEC adresa
+   * zarážky, 1FEE původní bajt, 1FEF–1FF7 displej, 1FF8/9 adresa, 1FFA data,
+   * 1FFC/D ukazatel displeje, 1FFE kód klávesy. Uložené registry pro R/BR/EX
+   * jsou na 1FA0H–1FABH (SP, HL, AF, BC, DE, PC).
+   * ------------------------------------------------------------------------*/
+  const MONITOR_ASM = `
+REGSP EQU 1FA0H
+REGHL EQU 1FA2H
+REGAF EQU 1FA4H
+REGBC EQU 1FA6H
+REGDE EQU 1FA8H
+REGPC EQU 1FAAH
+BPACT EQU 1FACH
+PAIRIDX EQU 1FADH
+TMPADR EQU 1FB0H
+TMPLEN EQU 1FB2H
+        ORG 0000H
+        JMP START
+        ORG 0008H
+        JMP RST1H
+        ORG 0010H
+        JMP CLEAR
+        ORG 0018H
+        JMP OUTKE
+        ORG 0020H
+        JMP SHOWTEXT
+        ORG 0028H
+        JMP PROMPT_MODAD
+        ORG 0030H
+        JMP TOUT_I
+        ORG 0038H
+        JMP 1FE6H
+        ORG 003BH
+R_DISP: MOV A,B
+        JMP DISPATCH
+        ORG 0040H
+START:  DI
+        LXI SP,1FD9H
+        MVI A,8AH
+        OUT FBH
+        LXI H,1FEFH
+        SHLD 1FFCH
+        LXI H,TEXT_PMI
+        RST 4
+PROMPT: LXI SP,1FD9H
+        MVI A,1EH
+        RST 2
+        RST 3
+DISPATCH:
+        CPI 92H
+        JZ CMD_M
+        CPI 9AH
+        JZ CMD_R
+        CPI 91H
+        JZ CMD_EX
+        CPI 97H
+        JZ CMD_BR
+        CPI 93H
+        JZ CMD_L
+        CPI 94H
+        JZ CMD_S
+        CALL SHOWERR
+        JMP PROMPT
+SENDBIT:
+        JC SB_ONE
+        MVI A,0BFH
+        OUT F8H
+        MVI A,3FH
+        OUT F8H
+        JMP DELAYB
+SB_ONE: MVI A,0FFH
+        OUT F8H
+        MVI A,7FH
+        OUT F8H
+        JMP DELAYB
+DELAYB: PUSH B
+        MVI B,0AFH
+DL_LP:  DCR B
+        JNZ DL_LP
+        POP B
+        RET
+        ORG 00A3H
+CMD_L:  MVI B,14H
+        CALL TAPE_PROMPTS
+        JMP L_LOOP
+        ORG 00ABH
+CLEAR:  LHLD 1FFCH
+        MOV M,A
+        MVI C,08H
+CLR_LP: INX H
+        MVI M,19H
+        DCR C
+        JNZ CLR_LP
+        RET
+        ORG 00BBH
+OUTAD:  PUSH H
+        LHLD 1FFCH
+        INX H
+        INX H
+        LDA 1FF9H
+        CALL OUTBYTE
+        LDA 1FF8H
+        CALL OUTBYTE
+        POP H
+        RET
+        ORG 00CFH
+TI_END: CALL DELAYB
+        MOV A,D
+        MOV C,A
+        POP D
+        RET
+        ORG 00D7H
+MODAD:  JMP MODAD_I
+        ORG 00DAH
+OUTBYTE:
+        MOV B,A
+        RRC
+        RRC
+        RRC
+        RRC
+        ANI 0FH
+        MOV M,A
+        INX H
+        MOV A,B
+        ANI 0FH
+        MOV M,A
+        INX H
+        RET
+        ORG 00E9H
+TEXT_PMI:
+        DB 13H,1CH,24H,20H,08H,00H,19H
+        ORG 00F2H
+OUTDA:  JMP OUTDA_I
+        ORG 00FBH
+MODDA:  JMP MODDA_I
+        ORG 00FEH
+OUTDA_I:
+        PUSH H
+        LHLD 1FFCH
+        INX H
+        INX H
+        INX H
+        INX H
+        INX H
+        INX H
+        INX H
+        LDA 1FFAH
+        CALL OUTBYTE
+        POP H
+        RET
+        ORG 0111H
+SHOWERR:
+        MVI A,0EH
+        RST 2
+        RST 3
+        RET
+        ORG 0116H
+OUTKE:  JMP OUTKE_I
+        ORG 0119H
+MODAD_I:
+        CALL OUTAD
+        RST 3
+        CPI 90H
+        RZ
+        CALL HEXCHK
+        JC RETKEY
+        LHLD 1FF8H
+        DAD H
+        DAD H
+        DAD H
+        DAD H
+        MOV A,L
+        ORA B
+        MOV L,A
+        SHLD 1FF8H
+        JMP MODAD_I
+RETKEY: STC
+        RET
+        ORG 0138H
+CMD_S:  MVI B,05H
+        CALL TAPE_PROMPTS
+        JMP S_LOOP
+        ORG 0140H
+DISP:   JMP DISP_I
+        ORG 0143H
+MODDA_I:
+        LHLD 1FF8H
+        MOV A,M
+        STA 1FFAH
+MD_LP:  CALL OUTAD
+        CALL OUTDA
+        RST 3
+        CPI 90H
+        RZ
+        CALL HEXCHK
+        JC RETKEY
+        LDA 1FFAH
+        RLC
+        RLC
+        RLC
+        RLC
+        ANI 0F0H
+        ORA B
+        STA 1FFAH
+        LHLD 1FF8H
+        MOV M,A
+        JMP MD_LP
+OUTKE_I:
+        CALL DISP
+        JNC OUTKE_I
+        LDA 1FFEH
+        MOV B,A
+OK_REL: CALL DISP
+        JC OK_REL
+        RET
+TOUT_I: STC
+        CALL SENDBIT
+        MVI B,08H
+TO_LP:  MOV A,C
+        RRC
+        MOV C,A
+        CALL SENDBIT
+        DCR B
+        JNZ TO_LP
+        ORA A
+        CALL SENDBIT
+        RET
+        ORG 01A3H
+TABKEY: DB 81H,85H,89H,8CH,8DH,91H,88H,84H,80H
+        DB 83H,87H,8BH,8EH,8FH,9AH,8AH,86H,82H
+        DB 90H,0FFH,0FFH,92H,97H,0FFH,93H,94H,0FFH
+        ORG 0194H
+L_LOOP: MOV A,D
+        ORA E
+        JZ PROMPT
+        CALL TIN
+        MOV M,C
+        INX H
+        DCX D
+        JMP L_LOOP
+        ORG 01BEH
+TIN_I:  PUSH D
+TI_WAIT:
+        IN FAH
+        RLC
+        JNC TI_WAIT
+        MVI A,55H
+TI_HLF: DCR A
+        JNZ TI_HLF
+        JMP TI_BODY
+        ORG 01D0H
+TPREV:  DB 40H,79H,24H,30H,19H,12H,02H,78H,00H,10H,08H,03H
+        DB 46H,21H,06H,0EH,07H,23H,2FH,0CH,47H,63H,2BH,61H
+        DB 37H,7FH,09H,48H,0BH,2CH,5DH,3FH,42H,61H,79H,11H
+DISP_I: STA 1FAEH
+        PUSH B
+        PUSH D
+        PUSH H
+        XRA A
+        STA 1FFBH
+        LXI D,0900H
+        LHLD 1FFCH
+D_LOOP: MVI A,0FFH
+        OUT F8H
+        MVI A,0FH
+        SUB E
+        OUT FAH
+        MOV C,M
+        MOV A,C
+        CPI 24H
+        JC D_OK
+        MVI C,19H
+D_OK:   PUSH H
+        LXI H,TPREV
+        MOV A,C
+        ADD L
+        MOV L,A
+        JNC D_NC2
+        INR H
+D_NC2:  MOV A,M
+        OUT F8H
+        POP H
+        IN FAH
+        MOV B,A
+        CMA
+        ANI 70H
+        JZ D_NEXT
+        MOV A,B
+        ANI 10H
+        JZ D_ROW0
+        MOV A,B
+        ANI 20H
+        MVI A,09H
+        JZ D_IDX
+        MVI A,12H
+        JMP D_IDX
+D_ROW0: MVI A,00H
+D_IDX:  ADD E
+        PUSH H
+        LXI H,TABKEY
+        ADD L
+        MOV L,A
+        JNC D_NC3
+        INR H
+D_NC3:  MOV A,M
+        POP H
+        CPI 0FFH
+        JZ D_NEXT
+        STA 1FFEH
+        MVI A,01H
+        STA 1FFBH
+D_NEXT: INX H
+        INR E
+        DCR D
+        JNZ D_LOOP
+        POP H
+        POP D
+        POP B
+        LDA 1FFBH
+        ORA A
+        JZ D_NOCY
+        LDA 1FAEH
+        STC
+        RET
+D_NOCY: LDA 1FAEH
+        ORA A
+        RET
+HEXCHK: SUI 80H
+        CPI 10H
+        JNC HC_BAD
+        MOV B,A
+        ORA A
+        RET
+HC_BAD: ADI 80H
+        STC
+        RET
+PROMPT_MODAD:
+        RST 2
+        CALL MODAD
+        JC DISPATCH
+        RET
+CMD_M:  MVI A,1CH
+        RST 5
+        MVI A,18H
+        STA 1FF5H
+M_LOOP: CALL MODDA
+        JC DISPATCH
+        LHLD 1FF8H
+        INX H
+        SHLD 1FF8H
+        JMP M_LOOP
+CMD_EX: MVI A,0EH
+        RST 5
+        JMP RUN_SAVED
+CMD_BR: MVI A,0BH
+        RST 5
+        LHLD 1FF8H
+        SHLD 1FECH
+        MOV A,M
+        STA 1FEEH
+        MVI M,0CFH
+        MVI A,01H
+        STA BPACT
+        MVI A,0EH
+        RST 5
+        JMP RUN_SAVED
+        ORG 02C4H
+        ORG 02D4H
+TOUT:   JMP TOUT_I
+        ORG 02D7H
+RUN_SAVED:
+        LHLD REGSP
+        SPHL
+        LHLD 1FF8H
+        PUSH H
+        LHLD REGAF
+        PUSH H
+        POP PSW
+        LHLD REGBC
+        MOV B,H
+        MOV C,L
+        LHLD REGDE
+        MOV D,H
+        MOV E,L
+        LHLD REGHL
+        RET
+        ORG 02F2H
+PAIRADDR:
+        LDA PAIRIDX
+        ADD A
+        MOV L,A
+        MVI H,00H
+        LXI D,REGSP
+        DAD D
+        RET
+        ORG 0300H
+TIN:    JMP TIN_I
+        ORG 0303H
+CMD_R:  MVI A,12H
+        RST 2
+        RST 3
+        MOV B,A
+        CPI 8DH
+        JZ R_SEL4
+        SUI 88H
+        CPI 04H
+        JNC R_DISP
+        JMP R_SET
+R_SEL4: MVI A,04H
+R_SET:  STA PAIRIDX
+R_SHOW: CALL PAIRADDR
+        MOV A,M
+        STA 1FF8H
+        INX H
+        MOV A,M
+        STA 1FF9H
+        MVI A,12H
+        RST 2
+        LDA PAIRIDX
+        ADI 08H
+        CPI 0CH
+        JNZ R_KEY
+        MVI A,0DH
+R_KEY:  STA 1FF0H
+        MVI A,18H
+        STA 1FF5H
+        CALL OUTAD
+        RST 3
+        CPI 90H
+        JZ R_NEXT
+        CALL HEXCHK
+        JC DISPATCH
+        LHLD 1FF8H
+        DAD H
+        DAD H
+        DAD H
+        DAD H
+        MOV A,L
+        ORA B
+        MOV L,A
+        SHLD 1FF8H
+        CALL PAIRADDR
+        LDA 1FF8H
+        MOV M,A
+        INX H
+        LDA 1FF9H
+        MOV M,A
+        JMP R_SHOW
+R_NEXT: LDA PAIRIDX
+        INR A
+        CPI 05H
+        JZ PROMPT
+        STA PAIRIDX
+        JMP R_SHOW
+RST1H:  SHLD REGHL
+        PUSH PSW
+        POP H
+        SHLD REGAF
+        MOV H,B
+        MOV L,C
+        SHLD REGBC
+        MOV H,D
+        MOV L,E
+        SHLD REGDE
+        POP H
+        DCX H
+        SHLD REGPC
+        LXI H,0000H
+        DAD SP
+        SHLD REGSP
+        LDA BPACT
+        ORA A
+        JZ PROMPT
+        XRA A
+        STA BPACT
+        LHLD 1FECH
+        LDA 1FEEH
+        MOV M,A
+        LXI SP,1FD9H
+        JMP CMD_R
+SHOWTEXT:
+        MOV D,H
+        MOV E,L
+        LHLD 1FFCH
+        MVI M,1FH
+        INX H
+        MVI C,07H
+ST_LP:  LDAX D
+        MOV M,A
+        INX D
+        INX H
+        DCR C
+        JNZ ST_LP
+        MVI M,1FH
+        RST 3
+        RET
+S_LOOP: MOV A,D
+        ORA E
+        JZ PROMPT
+        MOV C,M
+        RST 6
+        INX H
+        DCX D
+        JMP S_LOOP
+TAPE_PROMPTS:
+        MOV A,B
+        STA TMPADR
+        RST 5
+        LHLD 1FF8H
+        PUSH H
+        MVI A,0DH
+        RST 5
+        LHLD 1FF8H
+        MOV D,H
+        MOV E,L
+        LDA TMPADR
+        RST 2
+        RST 3
+        POP H
+        RET
+TI_BODY:
+        MVI B,08H
+        MVI D,00H
+TI_LP:  CALL DELAYB
+        IN FAH
+        RLC
+        MOV A,D
+        RAR
+        MOV D,A
+        DCR B
+        JNZ TI_LP
+        JMP TI_END
+`;
+
+  function buildMonitorROM() {
+    rom.fill(0xFF);
+    const res = assemble8080(MONITOR_ASM);
+    const written = new Set();
+    for (const row of res.listing) {
+      for (let i = 0; i < row.bytes.length; i++) {
+        const a = row.addr + i;
+        if (a >= 0x0400) throw new Error('Monitor přesahuje ROM na adrese ' + hex4(a) + 'H');
+        if (written.has(a)) throw new Error('Překryv v monitoru na adrese ' + hex4(a) + 'H');
+        written.add(a);
+        rom[a] = row.bytes[i];
+      }
+    }
+    monitorLabels = res.labels;
+    return res;
+  }
+
+  // Studený start: zápisník monitoru a uložené registry (RAM se při RE nemaže).
+  function initRamDefaults() {
+    ram.fill(0xFF);
+    const set16 = (addr, v) => { pokeRam(addr, v & 0xFF); pokeRam(addr + 1, (v >> 8) & 0xFF); };
+    set16(0x1FA0, 0x1FD9); // REGSP
+    set16(0x1FA2, 0); set16(0x1FA4, 0x0002); set16(0x1FA6, 0); set16(0x1FA8, 0); set16(0x1FAA, 0);
+    pokeRam(0x1FAC, 0); // BPACT
+    set16(0x1FF8, 0x1C00);
+    pokeRam(0x1FFA, 0);
+    set16(0x1FFC, 0x1FEF);
+    pokeRam(0x1FFE, 0);
+    pokeRam(0x1FE6, 0xC3); set16(0x1FE7, 0x0008); // přerušení -> návrat do monitoru
+  }
+
+  /* --------------------------------------------------------------------------
+   * 7. Ukázkové programy (opravené, aby skutečně fungovaly)
+   * ------------------------------------------------------------------------*/
+  const DEFAULT_DEMO_ASM = `; Demo: binární čítač na portu PB (F9H)
+; Monitor má PB jako vstup, proto si program nejdřív
+; přepne 8255 řídicím slovem 88H (PA výstup, PB výstup,
+; PC horní vstup, PC dolní výstup).
+        ORG 1C00H
+        MVI A,19H
+        CALL 00ABH      ; CLEAR
+        MVI A,88H
+        OUT FBH
+        MVI B,00H
+LOOP:   MOV A,B
+        OUT F9H
+        STA 1FFAH
+        CALL 00F2H      ; OUTDA
+        MVI D,40H       ; prodleva se obnovou displeje
+DELAY:  CALL 0140H      ; DISP
+        DCR D
+        JNZ DELAY
+        INR B
+        JMP LOOP`;
+
+  const PRESET_ASMS = {
+    demo: DEFAULT_DEMO_ASM,
+    stopky: `; Stopky: každou sekundu zvýší hodnotu na displeji.
+; Prodleva je odvozená od T-stavů při 1,111 MHz a displej
+; se během ní stále obnovuje voláním DISP.
+        ORG 1C00H
+        MVI A,19H
+        CALL 00ABH      ; CLEAR
+        MVI A,00H
+        STA 1FFAH
+LOOP:   CALL 00F2H      ; OUTDA
+        LXI H,530       ; 530x DISP (2070 T) ≈ 1 sekunda při 1,111 MHz
+DELAY:  CALL 0140H      ; DISP
+        DCX H
+        MOV A,H
+        ORA L
+        JNZ DELAY
+        LDA 1FFAH
+        INR A
+        DAA             ; počítáme desítkově (BCD)
+        STA 1FFAH
+        JMP LOOP`,
+    bezici: `; Běžící text: posouvá ukazatel displeje 1FFCH přes text
+; na 1D00H. Klávesa BR program ukončí návratem do monitoru
+; (DISP nastaví CY, OUTKE počká na uvolnění klávesy).
+        ORG 1C00H
+        MVI A,19H
+        CALL 00ABH      ; CLEAR
+        MVI A,00H
+        STA 1C60H       ; posun textu
+LOOP:   LDA 1C60H
+        MOV L,A
+        MVI H,1DH
+        SHLD 1FFCH      ; ukazatel na text
+        MVI D,30H       ; prodleva jednoho kroku
+DELAY:  CALL 0140H      ; DISP
+        JC KEY          ; stisknuta klávesa?
+        DCR D
+        JNZ DELAY
+        LDA 1C60H
+        INR A
+        CPI 24H
+        JNZ SAVE
+        MVI A,00H
+SAVE:   STA 1C60H
+        JMP LOOP
+KEY:    CALL 0116H      ; OUTKE
+        CPI 97H         ; BR?
+        JNZ LOOP
+        LXI H,1FEFH
+        SHLD 1FFCH
+        RST 1           ; návrat do monitoru na výzvu ?
+        ORG 1D00H
+        DB 19H,19H,19H,19H,19H,19H,19H,19H,19H
+        DB 13H,1CH,24H,20H,08H,00H,19H,19H,19H
+        DB 00H,01H,02H,03H,04H,05H,06H,07H,08H
+        DB 19H,19H,19H,19H,19H,19H,19H,19H,19H`
+  };
+
+  /* --------------------------------------------------------------------------
+   * 8. Reset, klávesy a veřejné rozhraní jádra (pro UI i headless testy)
+   * ------------------------------------------------------------------------*/
+  function resetCore() {
+    cpu.a=cpu.b=cpu.c=cpu.d=cpu.e=cpu.h=cpu.l=0;
+    cpu.s=cpu.z=cpu.ac=cpu.p=cpu.cy=0;
+    cpu.sp=0x1FD9; cpu.pc=0; cpu.inte=0; cpu.eiDelay=0;
+    cpu.halted=false; cpu.intPending=false;
+    ppi.reset(); ppi2.reset();
+    pressedKeys.clear();
+    digitSegs.fill(0x7F); digitLastUpdate.fill(0); activeMuxDigit=-1;
+    tapePrevPa7=0; tapeOutBits=[]; tapeOutBytes=[]; // nahranou pásku pro L nemažeme
+    bus.cycles=0; bus.addr=0; bus.data=rom[0]; bus.op='ROM ČTENÍ'; bus.cls='rom-read';
+    bus.asm=disasmAt(0);
+  }
+  function pressKeyCode(code){ pressedKeys.add(code); }
+  function releaseKeyCode(code){ pressedKeys.delete(code); }
+  function displayText(){
+    const ptr=memRead(0x1FFC,false)|(memRead(0x1FFD,false)<<8);
+    let s='';
+    for(let i=0;i<9;i++){
+      const code=memRead(ptr+i,false);
+      s += code < CHAR_TEXT.length ? CHAR_TEXT[code] : '?';
+    }
+    return s;
+  }
+
+  const core = {
+    cpu, ppi, ppi2, rom, ram, bus, pressedKeys,
+    memRead, memWrite, ioRead, ioWrite, stepCPU, disasmAt,
+    assemble8080, loadAssembled, buildMonitorROM, initRamDefaults, MONITOR_ASM, PRESET_ASMS,
+    resetCore, pressKeyCode, releaseKeyCode, displayText,
+    tapeLoadBytes,
+    get tapeOutBytes(){ return tapeOutBytes; }
+  };
+  if (typeof globalThis !== 'undefined') globalThis.PMI80Core = core;
+  if (typeof document === 'undefined') return; // headless testy v Node
+
+  /* --------------------------------------------------------------------------
+   * 9. Uživatelské rozhraní (grafický pohled, schéma, panely)
+   * ------------------------------------------------------------------------*/
+  const logRows = [];
+  function addLog(addr, data, op, cls, asmText) {
+    logRows.unshift({ cyc: bus.cycles, addr: hex4(addr)+'H', op, cls,
+      data: hex2(data)+'H / '+bin8(data), asm: asmText });
+    if (logRows.length > 30) logRows.pop();
+  }
+  core.addLog = addLog;
+
+  const SEG_POLYS = [
+    'M 12,8 L 48,8 L 42,14 L 18,14 Z','M 50,10 L 50,42 L 44,36 L 44,16 Z',
+    'M 50,46 L 50,78 L 44,72 L 44,52 Z','M 12,80 L 48,80 L 42,74 L 18,74 Z',
+    'M 10,46 L 10,78 L 16,72 L 16,52 Z','M 10,10 L 10,42 L 16,36 L 16,16 Z',
+    'M 13,44 L 18,39 L 42,39 L 47,44 L 42,49 L 18,49 Z'
+  ];
+  const graphicSegEls = [], schSegEls = [];
+
+  function buildDisplays() {
+    graphicSegEls.length = 0; schSegEls.length = 0;
+    const gWrap = document.getElementById('graphicDisplay');
+    gWrap.innerHTML = '';
+    for (let i = 0; i < 9; i++) {
+      const slot = document.createElement('div'); slot.className = 'digit-slot';
+      const svg = document.createElementNS('http://www.w3.org/2000/svg','svg');
+      svg.setAttribute('viewBox','0 0 60 88');
+      const segs = [];
+      for (let s = 0; s < 7; s++) {
+        const p = document.createElementNS('http://www.w3.org/2000/svg','path');
+        p.setAttribute('d', SEG_POLYS[s]); p.setAttribute('class','seg-path');
+        svg.appendChild(p); segs.push(p);
+      }
+      graphicSegEls.push(segs);
+      const idx = document.createElement('span');
+      idx.className = 'digit-idx'; idx.textContent = String(i);
+      slot.appendChild(svg); slot.appendChild(idx); gWrap.appendChild(slot);
+    }
+    const sGroup = document.getElementById('schDisplayGroup');
+    sGroup.innerHTML = '';
+    for (let i = 0; i < 9; i++) {
+      const g = document.createElementNS('http://www.w3.org/2000/svg','g');
+      g.setAttribute('transform', 'translate(' + (i*57) + ', 0) scale(0.72)');
+      const segs = [];
+      for (let s = 0; s < 7; s++) {
+        const p = document.createElementNS('http://www.w3.org/2000/svg','path');
+        p.setAttribute('d', SEG_POLYS[s]); p.setAttribute('class','seg-path');
+        g.appendChild(p); segs.push(p);
+      }
+      schSegEls.push(segs); sGroup.appendChild(g);
+    }
+  }
+
+  function handleKeyDown(keyDef) {
+    if (keyDef.code === 'RE') { resetSystem(); return; }
+    if (keyDef.code === 'I') {
+      // Klávesa I vyvolá přerušení RST 7, ale jen při povoleném přerušení.
+      if (cpu.inte) cpu.intPending = true;
+      return;
+    }
+    pressKeyCode(keyDef.code);
+  }
+  function handleKeyUp(keyDef) {
+    if (typeof keyDef.code === 'number') releaseKeyCode(keyDef.code);
+  }
+
+  function buildKeypads() {
+    const gPad = document.getElementById('graphicKeypad'); gPad.innerHTML = '';
+    const sPad = document.getElementById('schKeypadGroup'); sPad.innerHTML = '';
+    KEY_LAYOUT.forEach((k, idx) => {
+      const btn = document.createElement('button');
+      btn.type = 'button'; btn.className = 'pmi-key key-' + k.type;
+      btn.innerHTML = (k.sub ? '<span class="k-sub">'+k.sub+'</span>' : '') +
+        '<span class="k-main">'+k.label+'</span>';
+      // Klávesa platí, dokud je držená – jako na skutečné matici.
+      btn.addEventListener('pointerdown', (e) => { e.preventDefault(); btn.classList.add('pressed'); handleKeyDown(k); });
+      const up = () => { btn.classList.remove('pressed'); handleKeyUp(k); };
+      btn.addEventListener('pointerup', up);
+      btn.addEventListener('pointerleave', up);
+      btn.addEventListener('pointercancel', up);
+      gPad.appendChild(btn);
+
+      const col = idx % 5, row = Math.floor(idx / 5);
+      const sg = document.createElementNS('http://www.w3.org/2000/svg','g');
+      sg.setAttribute('class', 'sch-key ' + k.type);
+      sg.setAttribute('transform', 'translate(' + (col*43) + ', ' + (row*14) + ')');
+      const rect = document.createElementNS('http://www.w3.org/2000/svg','rect');
+      rect.setAttribute('width','39'); rect.setAttribute('height','12'); rect.setAttribute('rx','2');
+      const txt = document.createElementNS('http://www.w3.org/2000/svg','text');
+      txt.setAttribute('x','19.5'); txt.setAttribute('y','9');
+      txt.setAttribute('fill','#f8fafc'); txt.setAttribute('font-family','monospace');
+      txt.setAttribute('font-size','7.5'); txt.setAttribute('font-weight','bold');
+      txt.setAttribute('text-anchor','middle'); txt.textContent = k.label;
+      sg.appendChild(rect); sg.appendChild(txt);
+      sg.addEventListener('pointerdown', (e) => { e.preventDefault(); handleKeyDown(k); });
+      sg.addEventListener('pointerup', () => handleKeyUp(k));
+      sg.addEventListener('pointerleave', () => handleKeyUp(k));
+      sPad.appendChild(sg);
+    });
+  }
+
+  function buildBitIndicators() {
+    const addrBits = document.getElementById('addrBits'); addrBits.innerHTML = '';
+    for (let i = 15; i >= 0; i--) {
+      const c = document.createElement('div');
+      c.className = 'bit-cell'; c.id = 'ab_' + i;
+      c.innerHTML = '<span class="b-val">0</span><span class="b-lbl">A' + i + '</span>';
+      addrBits.appendChild(c);
+    }
+    const dataBits = document.getElementById('dataBits'); dataBits.innerHTML = '';
+    for (let i = 7; i >= 0; i--) {
+      const c = document.createElement('div');
+      c.className = 'bit-cell'; c.id = 'db_' + i;
+      c.innerHTML = '<span class="b-val">0</span><span class="b-lbl">D' + i + '</span>';
+      dataBits.appendChild(c);
+    }
+    const pbLeds = document.getElementById('pbLeds'); pbLeds.innerHTML = '';
+    for (let i = 7; i >= 0; i--) {
+      const w = document.createElement('div');
+      w.className = 'pb-bit';
+      w.innerHTML = '<div class="pb-led" id="pbLed_' + i + '"></div><span>PB' + i + '</span>';
+      pbLeds.appendChild(w);
+    }
+  }
+
+  function renderLog() {
+    document.getElementById('logBody').innerHTML = logRows.map(r =>
+      '<tr><td style="color:#64748b">'+r.cyc+'</td>' +
+      '<td style="color:#7dd3fc;font-weight:700">'+r.addr+'</td>' +
+      '<td><span class="op-tag '+r.cls+'">'+r.op+'</span></td>' +
+      '<td style="color:#e2e8f0">'+r.data+'</td>' +
+      '<td style="color:#fde68a;font-weight:700">'+r.asm+'</td></tr>').join('');
+  }
+
+  let freqMode = 6;
+  function updateUI() {
+    const now = performance.now();
+    const isSlow = freqMode <= 3;
+    for (let d = 0; d < 9; d++) {
+      if (!graphicSegEls[d] || !schSegEls[d]) continue;
+      const pat = isSlow
+        ? (d === activeMuxDigit ? (ppi.latchA & 0x7F) : 0x7F)
+        : (now - digitLastUpdate[d] < 220 ? digitSegs[d] : 0x7F);
+      for (let s = 0; s < 7; s++) {
+        const on = ((pat >> s) & 1) === 0;
+        graphicSegEls[d][s].classList.toggle('on', on);
+        schSegEls[d][s].classList.toggle('on', on);
+      }
+    }
+    const pbOut = !ppi.dirB;
+    for (let i = 0; i < 8; i++) {
+      document.getElementById('pbLed_' + i).classList.toggle('on', pbOut && ((ppi.latchB >> i) & 1) === 1);
+    }
+    document.getElementById('pbHexText').textContent = pbOut
+      ? 'PB = ' + hex2(ppi.latchB) + 'H (' + bin8(ppi.latchB) + ') – výstup'
+      : 'PB je vstup (řídicí slovo ' + hex2(ppi.ctrl) + 'H) – LED nesvítí';
+
+    document.getElementById('addrHex').textContent = hex4(bus.addr) + 'H';
+    document.getElementById('dataHex').textContent = hex2(bus.data) + 'H';
+    for (let i = 0; i < 16; i++) {
+      const bit = (bus.addr >> i) & 1, el = document.getElementById('ab_' + i);
+      el.classList.toggle('high', bit === 1); el.firstChild.textContent = bit;
+    }
+    for (let i = 0; i < 8; i++) {
+      const bit = (bus.data >> i) & 1, el = document.getElementById('db_' + i);
+      el.classList.toggle('high', bit === 1); el.firstChild.textContent = bit;
+    }
+    const opBadge = document.getElementById('busOpBadge');
+    opBadge.textContent = bus.op; opBadge.className = 'bus-op-badge ' + bus.cls;
+
+    document.getElementById('cycleCounter').textContent = 'T-stavů: ' + bus.cycles;
+    const regs = [
+      ['PC',hex4(cpu.pc)],['SP',hex4(cpu.sp)],['AF',hex4((cpu.a<<8)|getF())],
+      ['BC',hex4(getBC())],['DE',hex4(getDE())],['HL',hex4(getHL())],
+      ['A',hex2(cpu.a)],['F',hex2(getF())],
+      ['INTE',cpu.inte?'1':'0'],['HLT',cpu.halted?'1':'0']
+    ];
+    document.getElementById('regsGrid').innerHTML = regs.map(([n,v]) =>
+      '<div class="reg-box"><span class="r-name">'+n+'</span><span class="r-val">'+v+'</span></div>').join('');
+    const flags = [['S',cpu.s],['Z',cpu.z],['AC',cpu.ac],['P',cpu.p],['CY',cpu.cy]];
+    document.getElementById('flagsRow').innerHTML = flags.map(([n,v]) =>
+      '<span class="flag-pill '+(v?'on':'')+'">'+n+'='+v+'</span>').join('');
+
+    document.getElementById('schCpuPc').textContent = 'PC: ' + hex4(cpu.pc) + 'H';
+    document.getElementById('schCpuSp').textContent = 'SP: ' + hex4(cpu.sp) + 'H';
+    document.getElementById('schCpuA').textContent = 'A: ' + hex2(cpu.a) + '  F: ' + hex2(getF());
+    document.getElementById('schCpuBC').textContent = 'BC: ' + hex4(getBC()) + 'H';
+    document.getElementById('schCpuDE').textContent = 'DE: ' + hex4(getDE()) + 'H';
+    document.getElementById('schCpuHL').textContent = 'HL: ' + hex4(getHL()) + 'H';
+    document.getElementById('schCpuOp').textContent = bus.asm;
+    document.getElementById('schPpiPa').textContent = 'PA(F8): ' + hex2(ppi.read(0)) + 'H';
+    document.getElementById('schPpiPb').textContent = 'PB(F9): ' + hex2(ppi.read(1)) + 'H';
+    document.getElementById('schPpiPc').textContent = 'PC(FA): ' + hex2(ppi.read(2)) + 'H';
+
+    const cRom = document.getElementById('chipRom'), cRam = document.getElementById('chipRam'),
+          cIo = document.getElementById('chipIo');
+    cRom.className.baseVal = 'sch-chip'; cRam.className.baseVal = 'sch-chip'; cIo.className.baseVal = 'sch-chip';
+    document.getElementById('schRomState').textContent = 'NEAKTIVNÍ';
+    document.getElementById('schRamState').textContent = 'NEAKTIVNÍ';
+    document.getElementById('schIoState').textContent = 'NEAKTIVNÍ';
+    const busIds = ['busAddrTrunk','busDataTrunk','busCtrlTrunk','dropCpuA','dropCpuD','dropCpuC',
+      'dropRomA','dropRomD','dropRomC','dropRamA','dropRamD','dropRamC','dropIoA','dropIoD','dropIoC','linePa','linePc'];
+    busIds.forEach(id => document.getElementById(id).className.baseVal = 'bus-line');
+    const cls = bus.cls;
+    ['busAddrTrunk','busDataTrunk','busCtrlTrunk','dropCpuA','dropCpuD','dropCpuC']
+      .forEach(id => document.getElementById(id).classList.add(cls));
+    if (cls === 'rom-read') {
+      cRom.classList.add('active-rom');
+      document.getElementById('schRomState').textContent = 'ČTENÍ (RD)';
+      ['dropRomA','dropRomD','dropRomC'].forEach(id => document.getElementById(id).classList.add(cls));
+    } else if (cls === 'ram-read' || cls === 'ram-write') {
+      cRam.classList.add(cls === 'ram-read' ? 'active-ram-r' : 'active-ram-w');
+      document.getElementById('schRamState').textContent = cls === 'ram-read' ? 'ČTENÍ (RD)' : 'ZÁPIS (WR)';
+      ['dropRamA','dropRamD','dropRamC'].forEach(id => document.getElementById(id).classList.add(cls));
+    } else if (cls === 'io-rw') {
+      cIo.classList.add('active-io');
+      document.getElementById('schIoState').textContent = bus.op.includes('ZÁPIS') ? 'ZÁPIS (IOW)' : 'ČTENÍ (IOR)';
+      ['dropIoA','dropIoD','dropIoC','linePa','linePc'].forEach(id => document.getElementById(id).classList.add(cls));
+    }
+    renderLog();
+  }
+
+  function resetSystem() {
+    resetCore();
+    logRows.length = 0;
+    addLog(0, rom[0], 'ROM ČTENÍ', 'rom-read', bus.asm);
+    updateUI();
+  }
+
+  /* Hodiny: plná rychlost 1,111 MHz podle T-stavů, pomalé režimy v T/s. */
+  const FREQ_LABELS = ['STOP','10 T/s','100 T/s','1 000 T/s','10 000 T/s','100 000 T/s','1,111 MHz'];
+  const FREQ_TPS = [0,10,100,1000,10000,100000,1111111];
+  let running = true, accumT = 0, lastFrame = performance.now();
+  function loop(now) {
+    const dt = Math.min(100, now - lastFrame);
+    lastFrame = now;
+    if (running && FREQ_TPS[freqMode] > 0) {
+      accumT += dt * FREQ_TPS[freqMode] / 1000;
+      let budget = Math.min(accumT, 60000), stepped = false, last = false;
+      while (budget > 0) {
+        const t = stepCPU(false);
+        budget -= t; accumT -= t; stepped = true; last = true;
+        if (freqMode <= 2) break; // nejpomalejší režimy krokování po instrukcích
+      }
+      if (accumT > 60000) accumT = 60000;
+      if (stepped && last) addLog(bus.lastPc ?? cpu.pc, memRead(bus.lastPc ?? cpu.pc,false), bus.op, bus.cls, bus.asm);
+      if (stepped) updateUI();
+    }
+    requestAnimationFrame(loop);
+  }
+
+  const slider = document.getElementById('clockSlider');
+  const freqLabel = document.getElementById('freqLabel');
+  const btnRunPause = document.getElementById('btnRunPause');
+  slider.addEventListener('input', () => {
+    freqMode = parseInt(slider.value, 10);
+    freqLabel.textContent = FREQ_LABELS[freqMode];
+    running = freqMode !== 0;
+    btnRunPause.textContent = running ? '⏸ Pauza' : '▶ Start';
+  });
+  btnRunPause.addEventListener('click', () => {
+    running = !running;
+    if (running && freqMode === 0) { freqMode = 3; slider.value = '3'; freqLabel.textContent = FREQ_LABELS[3]; }
+    btnRunPause.textContent = running ? '⏸ Pauza' : '▶ Start';
+  });
+  document.getElementById('btnStep').addEventListener('click', () => {
+    running = false; btnRunPause.textContent = '▶ Start';
+    stepCPU(true); updateUI();
+  });
+  document.getElementById('btnReset').addEventListener('click', resetSystem);
+  document.getElementById('btnResetTop').addEventListener('click', resetSystem);
+  document.getElementById('btnClearLog').addEventListener('click', () => { logRows.length = 0; renderLog(); });
+
+  /* Assembler modal */
+  const asmModal = document.getElementById('asmModal');
+  const asmSource = document.getElementById('asmSource');
+  const asmStatus = document.getElementById('asmStatus');
+  const asmListingBody = document.getElementById('asmListingBody');
+  const asmPresetSelect = document.getElementById('asmPresetSelect');
+  asmSource.value = DEFAULT_DEMO_ASM;
+  const esc = (s) => s.replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+  function runAssembleAndLoad() {
+    try {
+      const res = assemble8080(asmSource.value);
+      const total = loadAssembled(res);
+      asmListingBody.innerHTML = res.listing.map(row =>
+        '<tr><td style="color:#7dd3fc;font-weight:700">'+hex4(row.addr)+'H</td>' +
+        '<td style="color:#86efac">'+row.bytes.map(hex2).join(' ')+'</td>' +
+        '<td style="color:#fde68a">'+esc(row.text)+'</td></tr>').join('') ||
+        '<tr><td colspan="3" style="color:var(--muted);padding:12px;">Žádné instrukce.</td></tr>';
+      asmStatus.className = 'asm-status ok';
+      asmStatus.textContent = 'OK: přeloženo a nahráno ' + total + ' bajtů do RAM od ' +
+        hex4(res.startAddr) + 'H. Na PMI-80 stiskni EX ' + hex4(res.startAddr) + ' =';
+      addLog(res.startAddr, memRead(res.startAddr,false), 'RAM ZÁPIS', 'ram-write', 'ASM ('+total+' B)');
+      renderLog();
+    } catch (err) {
+      asmStatus.className = 'asm-status err';
+      asmStatus.textContent = 'Chyba: ' + err.message;
+    }
+  }
+  asmPresetSelect.addEventListener('change', () => {
+    asmSource.value = PRESET_ASMS[asmPresetSelect.value] || DEFAULT_DEMO_ASM;
+    runAssembleAndLoad();
+  });
+  document.getElementById('btnLoadDemo').addEventListener('click', () => {
+    asmModal.classList.remove('hidden'); runAssembleAndLoad();
+  });
+  document.getElementById('btnCloseAsm').addEventListener('click', () => asmModal.classList.add('hidden'));
+  asmModal.addEventListener('click', (e) => { if (e.target === asmModal) asmModal.classList.add('hidden'); });
+  document.getElementById('btnLoadDefaultAsm').addEventListener('click', () => {
+    asmPresetSelect.value = 'demo'; asmSource.value = DEFAULT_DEMO_ASM; runAssembleAndLoad();
+  });
+  document.getElementById('btnAssembleLoad').addEventListener('click', runAssembleAndLoad);
+
+  /* Magnetofon: soubor pro L, stažení po S */
+  const tapeStatus = document.getElementById('tapeStatus');
+  document.getElementById('tapeFile').addEventListener('change', async (e) => {
+    const f = e.target.files[0];
+    if (!f) return;
+    const buf = new Uint8Array(await f.arrayBuffer());
+    tapeLoadBytes(buf);
+    tapeStatus.textContent = 'Páska připravena: ' + f.name + ' (' + buf.length +
+      ' B). Na PMI-80 stiskni L, zadej adresu =, délku ' +
+      buf.length.toString(16).toUpperCase() + 'H =, a libovolnou klávesou spusť nahrávání.';
+  });
+  function downloadTape(bytes) {
+    const blob = new Blob([bytes], { type: 'application/octet-stream' });
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = 'pmi80-paska.bin';
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+    tapeStatus.textContent = 'Páska uložena do souboru pmi80-paska.bin (' + bytes.length + ' B).';
+  }
+  document.getElementById('btnTapeDownload').addEventListener('click', () => {
+    if (tapeOutBytes.length) downloadTape(Uint8Array.from(tapeOutBytes));
+    else tapeStatus.textContent = 'Zatím není co stahovat – nejdřív ulož program příkazem S.';
+  });
+
+  /* Přepínání pohledů */
+  const btnG = document.getElementById('btnViewGraphic'), btnS = document.getElementById('btnViewSchematic');
+  const viewG = document.getElementById('viewGraphic'), viewS = document.getElementById('viewSchematic');
+  const leftTitle = document.getElementById('leftPanelTitle');
+  btnG.addEventListener('click', () => {
+    btnG.classList.add('active'); btnS.classList.remove('active');
+    viewG.classList.remove('hidden'); viewS.classList.add('hidden');
+    leftTitle.textContent = 'Grafický pohled • Fyzický počítač PMI-80';
+  });
+  btnS.addEventListener('click', () => {
+    btnS.classList.add('active'); btnG.classList.remove('active');
+    viewS.classList.remove('hidden'); viewG.classList.add('hidden');
+    leftTitle.textContent = 'Interaktivní schéma • Živé sběrnice a čipy PMI-80';
+  });
+
+  /* Klávesnice PC: klávesa platí po dobu držení, opakování ignorujeme. */
+  window.addEventListener('keydown', (e) => {
+    if (e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA' || e.target.tagName === 'SELECT') return;
+    if (!asmModal.classList.contains('hidden')) {
+      if (e.key === 'Escape') asmModal.classList.add('hidden');
+      return;
+    }
+    if (e.repeat) return;
+    const match = KEY_LAYOUT.find(x => x.pc.toLowerCase() === e.key.toLowerCase());
+    if (match) { e.preventDefault(); handleKeyDown(match); }
+  });
+  window.addEventListener('keyup', (e) => {
+    const match = KEY_LAYOUT.find(x => x.pc.toLowerCase() === e.key.toLowerCase());
+    if (match) handleKeyUp(match);
+  });
+
+  buildMonitorROM();
+  initRamDefaults();
+  buildDisplays();
+  buildKeypads();
+  buildBitIndicators();
+  freqLabel.textContent = FREQ_LABELS[freqMode];
+  resetSystem();
+  requestAnimationFrame(loop);
+})();
+
+</script>
+</body>
+</html>
